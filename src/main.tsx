@@ -1,0 +1,399 @@
+import { StrictMode, useCallback, useEffect, useRef, useState } from 'react'
+import type { FormEvent, ReactNode } from 'react'
+import { createRoot } from 'react-dom/client'
+import {
+  ArrowLeft, ArrowRight, ArrowUpRight, BookOpen,
+  ChevronLeft, ChevronRight, CircleAlert, Flag, Layers3, LogOut, RefreshCw, Search, Shield,
+  Users, X,
+} from 'lucide-react'
+import { api, ApiError, errorMessage } from './api'
+import type { Account, Audit, ContextMessage, Page, Report, ReportStatus, ServerRow, UserRow } from './api'
+import './style.css'
+
+const tabs = [
+  { id: 'reports', label: '举报处理', description: '查看举报内容和频道上下文，记录处理结论。', icon: Flag },
+  { id: 'users', label: '用户管理', description: '查找账号，查看平台角色与封禁状态。', icon: Users },
+  { id: 'servers', label: '服务器管理', description: '查看社区及服主，停用或恢复服务器。', icon: Layers3 },
+  { id: 'audit', label: '审计日志', description: '追溯运营操作的执行者、对象和原因。', icon: BookOpen },
+] as const
+
+type Tab = (typeof tabs)[number]['id']
+type Row = UserRow | ServerRow | Report | Audit
+type Selection =
+  | { type: 'reports'; item: Report }
+  | { type: 'users'; item: UserRow }
+  | { type: 'servers'; item: ServerRow }
+
+const chatUrl = import.meta.env.VITE_CHAT_URL || (import.meta.env.DEV ? 'http://localhost:5173' : '')
+const statusText: Record<ReportStatus, string> = { OPEN: '待处理', RESOLVED: '已处理', DISMISSED: '已驳回' }
+const auditActions: Record<string, string> = {
+  BAN_USER: '封禁用户', UNBAN_USER: '解封用户',
+  DISABLE_SERVER: '停用服务器', ENABLE_SERVER: '恢复服务器',
+  RESOLVED_REPORT: '处理举报', DISMISSED_REPORT: '驳回举报',
+}
+
+function date(value: string) {
+  const parsed = new Date(value)
+  return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString('zh-CN', {
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+  })
+}
+
+function Brand() {
+  return <div className="brand"><span className="brand-mark"><Shield size={18} /></span><div>TRPG Chat<small>运营后台</small></div></div>
+}
+
+function App() {
+  const [account, setAccount] = useState<Account | null>(null)
+  const [ready, setReady] = useState(false)
+  const [error, setError] = useState('')
+  const [pending, setPending] = useState(false)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    api<Account>('/auth/me', { signal: controller.signal })
+      .then(setAccount)
+      .catch((cause) => {
+        if (!controller.signal.aborted && !(cause instanceof ApiError && cause.status === 401)) {
+          setError(errorMessage(cause))
+        }
+      })
+      .finally(() => { if (!controller.signal.aborted) setReady(true) })
+    return () => controller.abort()
+  }, [])
+
+  async function login(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    setPending(true)
+    setError('')
+    try {
+      setAccount(await api<Account>('/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email: form.get('email'), password: form.get('password') }),
+      }))
+    } catch (cause) {
+      setError(errorMessage(cause))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  async function logout() {
+    setPending(true)
+    setError('')
+    try {
+      await api('/auth/logout', { method: 'POST' })
+      setAccount(null)
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 401) setAccount(null)
+      else setError(errorMessage(cause))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  const invalidate = useCallback(() => {
+    setError('登录已失效，请重新登录。')
+    setAccount(null)
+  }, [])
+
+  if (account?.platformAdmin) {
+    return <Console account={account} pending={pending} error={error} logout={logout} invalidate={invalidate} />
+  }
+
+  return <div className="auth">
+    <aside className="auth-aside">
+      <Brand />
+      <div className="auth-emblem" aria-hidden="true"><Shield strokeWidth={0.5} /><span /><span /></div>
+    </aside>
+    <main className="auth-main">
+      {chatUrl && <a href={chatUrl} className="back-link"><ArrowLeft size={16} /> 返回聊天</a>}
+      {!ready ? <p role="status">正在检查登录状态…</p> : account ? (
+        <section className="auth-form">
+          <h1>需要管理员权限</h1>
+          <p>当前账号 {account.email} 没有平台管理权限。</p>
+          <button className="primary" disabled={pending} onClick={logout}>切换账号 <ArrowRight size={17} /></button>
+          {error && <p className="error" role="alert">{error}</p>}
+        </section>
+      ) : (
+        <form className="auth-form" onSubmit={login}>
+          <h1>登录运营后台</h1>
+          <label>邮箱<input type="email" name="email" autoComplete="username" placeholder="admin@example.com" required /></label>
+          <label>密码<input type="password" name="password" autoComplete="current-password" required /></label>
+          {error && <p className="error" role="alert">{error}</p>}
+          <button className="primary" type="submit" disabled={pending}>{pending ? '正在登录…' : '进入后台'} <ArrowRight size={17} /></button>
+        </form>
+      )}
+    </main>
+  </div>
+}
+
+function Badge({ tone = 'neutral', children }: { tone?: 'neutral' | 'green' | 'red' | 'amber'; children: ReactNode }) {
+  return <span className={`badge ${tone}`}>{children}</span>
+}
+
+function Console({ account, pending, error, logout, invalidate }: {
+  account: Account
+  pending: boolean
+  error: string
+  logout: () => void
+  invalidate: () => void
+}) {
+  const [tab, setTab] = useState<Tab>('reports')
+  const [query, setQuery] = useState('')
+  const [draft, setDraft] = useState('')
+  const [filter, setFilter] = useState<ReportStatus | ''>('OPEN')
+  const [page, setPage] = useState(0)
+  const [revision, setRevision] = useState(0)
+  const [list, setList] = useState<Page<Row> | null>(null)
+  const [loadError, setLoadError] = useState('')
+  const [selected, setSelected] = useState<Selection | null>(null)
+  const [notice, setNotice] = useState('')
+  const current = tabs.find((entry) => entry.id === tab)!
+  const searchable = tab === 'users' || tab === 'servers'
+  const searchLabel = tab === 'users' ? '搜索昵称或邮箱' : '搜索服务器名称或服主'
+  const headers: Record<Tab, string[]> = {
+    reports: ['举报内容', '来源', '状态', '提交时间', '操作'],
+    users: ['账号', '角色', '状态', '注册时间', '操作'],
+    servers: ['服务器', '服主', '状态', '创建时间', '操作'],
+    audit: ['执行人', '操作', '对象', '原因', '时间'],
+  }
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const params = new URLSearchParams({ page: String(page) })
+    if (query && (tab === 'users' || tab === 'servers')) params.set('q', query)
+    if (filter && tab === 'reports') params.set('status', filter)
+    setList(null)
+    setLoadError('')
+    api<Page<Row>>(`/admin/${tab}?${params}`, { signal: controller.signal })
+      .then((next) => { if (!controller.signal.aborted) setList(next) })
+      .catch((cause) => {
+        if (controller.signal.aborted) return
+        if (cause instanceof ApiError && cause.status === 401) invalidate()
+        else setLoadError(errorMessage(cause))
+      })
+    return () => controller.abort()
+  }, [tab, page, query, filter, revision, invalidate])
+
+  function switchTab(next: Tab) {
+    if (next === tab) return
+    setList(null)
+    setLoadError('')
+    setTab(next)
+    setPage(0)
+    setDraft('')
+    setQuery('')
+    setNotice('')
+  }
+
+  function search(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setPage(0)
+    setQuery(draft.trim())
+  }
+
+  return <div className="console-shell">
+    <aside className="sidebar">
+      <Brand />
+      <nav aria-label="运营模块">
+        {tabs.map(({ id, label, icon: Icon }) => (
+          <button key={id} aria-current={id === tab ? 'page' : undefined} onClick={() => switchTab(id)}>
+            <Icon size={18} /> {label}
+          </button>
+        ))}
+      </nav>
+      <div className="sidebar-actions">
+        {chatUrl && <a href={chatUrl}><ArrowUpRight size={17} /> 返回聊天</a>}
+        <button disabled={pending} onClick={logout}><LogOut size={17} /> 退出登录</button>
+      </div>
+    </aside>
+    <main className="workspace">
+      <header className="topbar">
+        <span><Shield size={16} /> 平台管理</span>
+        <div className="operator"><span className="avatar">{Array.from(account.name)[0] || '管'}</span>{account.name}</div>
+      </header>
+      <section className="workspace-content" aria-labelledby="section-title">
+        <div className="intro">
+          <div>
+            <h1 id="section-title">{current.label}</h1>
+            <p>{current.description}</p>
+          </div>
+          <current.icon size={32} aria-hidden="true" />
+        </div>
+        {error && <p className="error" role="alert">{error}</p>}
+        {notice && <p className="notice" role="status">{notice}</p>}
+        <div className="panel">
+          <div className="toolbar">
+            <h2>{({ reports: '举报列表', users: '用户列表', servers: '服务器列表', audit: '操作记录' })[tab]}</h2>
+            <div className="toolbar-actions">
+              {searchable && <form className="search" onSubmit={search}>
+                <Search size={17} />
+                <input type="search" aria-label={searchLabel} placeholder={searchLabel} maxLength={100} value={draft} onChange={(event) => setDraft(event.target.value)} />
+                <button type="submit">搜索</button>
+              </form>}
+              {tab === 'reports' && <select aria-label="举报状态" value={filter} onChange={(event) => {
+                setFilter(event.target.value as ReportStatus | '')
+                setPage(0)
+              }}>
+                <option value="">全部状态</option>
+                <option value="OPEN">待处理</option>
+                <option value="RESOLVED">已处理</option>
+                <option value="DISMISSED">已驳回</option>
+              </select>}
+              <button className="icon-button" aria-label="刷新列表" title="刷新列表" onClick={() => setRevision((value) => value + 1)}><RefreshCw size={16} /></button>
+            </div>
+          </div>
+          {loadError ? <div className="empty">
+            <CircleAlert size={24} /><p>{loadError}</p><button className="secondary" onClick={() => setRevision(revision + 1)}>重试</button>
+          </div> : <div className="table-scroll">
+            <table>
+              <thead><tr>{headers[tab].map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
+              <tbody>
+                {!list?.items.length && <tr><td colSpan={5}><div className="empty" role="status">
+                  <current.icon size={26} /><p>{list ? '暂无符合条件的记录' : '正在加载…'}</p>
+                </div></td></tr>}
+                {list?.items.map((item) => <tr key={item.id}>
+                  {'messageId' in item ? <>
+                    <td><strong className="clip" title={item.body}>{item.body || '（消息已删除）'}</strong><small className="clip" title={item.reason}>{item.reason}</small></td>
+                    <td>{item.serverName}<small>#{item.channelName}</small></td>
+                    <td><Badge tone={item.status === 'OPEN' ? 'amber' : item.status === 'RESOLVED' ? 'green' : 'neutral'}>{statusText[item.status]}</Badge></td>
+                    <td>{date(item.createdAt)}</td>
+                    <td><button className="text-button" onClick={() => setSelected({ type: 'reports', item })}>查看 <ChevronRight size={16} /></button></td>
+                  </> : 'email' in item ? <>
+                    <td><strong>{item.name}</strong><small>{item.email}</small></td>
+                    <td>{item.platformAdmin ? '平台管理员' : '普通用户'}</td>
+                    <td><Badge tone={item.banned ? 'red' : 'green'}>{item.banned ? '已封禁' : '正常'}</Badge></td>
+                    <td>{date(item.createdAt)}</td>
+                    <td>{item.platformAdmin ? '—' : <button className="text-button" onClick={() => setSelected({ type: 'users', item })}>{item.banned ? '解封' : '封禁'} <ChevronRight size={16} /></button>}</td>
+                  </> : 'ownerName' in item ? <>
+                    <td><strong>{item.name}</strong></td>
+                    <td>{item.ownerName}</td>
+                    <td><Badge tone={item.disabled ? 'red' : 'green'}>{item.disabled ? '已停用' : '运行中'}</Badge></td>
+                    <td>{date(item.createdAt)}</td>
+                    <td><button className="text-button" onClick={() => setSelected({ type: 'servers', item })}>{item.disabled ? '恢复' : '停用'} <ChevronRight size={16} /></button></td>
+                  </> : <>
+                    <td><strong>{item.actorName}</strong></td>
+                    <td>{auditActions[item.action] || item.action}</td>
+                    <td>{({ USER: '用户', SERVER: '服务器', REPORT: '举报' } as Record<string, string>)[item.targetType] || item.targetType}<small className="clip" title={String(item.targetId)}>{item.targetId}</small></td>
+                    <td className="audit-reason">{item.reason}</td>
+                    <td>{date(item.createdAt)}</td>
+                  </>}
+                </tr>)}
+              </tbody>
+            </table>
+          </div>}
+          <footer className="pagination">
+            <span>第 {page + 1} 页</span>
+            <button className="icon-button" aria-label="上一页" disabled={!page || !list} onClick={() => setPage(page - 1)}><ChevronLeft size={18} /></button>
+            <button className="icon-button" aria-label="下一页" disabled={!list?.hasMore} onClick={() => setPage(page + 1)}><ChevronRight size={18} /></button>
+          </footer>
+        </div>
+      </section>
+    </main>
+    {selected && <ActionDialog selection={selected} close={() => setSelected(null)} invalidate={invalidate} saved={() => {
+      setSelected(null)
+      setNotice('处理结果已保存。')
+      setRevision(revision + 1)
+    }} />}
+  </div>
+}
+
+function ActionDialog({ selection, close, saved, invalidate }: {
+  selection: Selection
+  close: () => void
+  saved: () => void
+  invalidate: () => void
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [reason, setReason] = useState('')
+  const [decision, setDecision] = useState<'RESOLVED' | 'DISMISSED'>('RESOLVED')
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+  const [context, setContext] = useState<ContextMessage[] | null>(null)
+  const [contextError, setContextError] = useState('')
+  const report = selection.type === 'reports' ? selection.item : null
+  const reportId = report?.id
+  const canEdit = !report || report.status === 'OPEN'
+  const title = selection.type === 'reports' ? '举报详情'
+    : selection.type === 'users' ? (selection.item.banned ? '解封用户' : '封禁用户')
+      : (selection.item.disabled ? '恢复服务器' : '停用服务器')
+
+  useEffect(() => { dialog.current?.showModal() }, [])
+
+  useEffect(() => {
+    if (reportId === undefined) return
+    const controller = new AbortController()
+    api<ContextMessage[]>(`/admin/reports/${reportId}/context`, { signal: controller.signal })
+      .then(setContext)
+      .catch((cause) => { if (!controller.signal.aborted) setContextError(errorMessage(cause)) })
+    return () => controller.abort()
+  }, [reportId])
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!canEdit || pending || !reason.trim()) return
+    const detail = selection.type === 'reports' ? { status: decision }
+      : selection.type === 'users' ? { banned: !selection.item.banned }
+        : { disabled: !selection.item.disabled }
+    setPending(true)
+    setError('')
+    try {
+      await api(`/admin/${selection.type}/${selection.item.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ ...detail, reason: reason.trim() }),
+      })
+      saved()
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 401) invalidate()
+      else setError(errorMessage(cause))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return <dialog ref={dialog} aria-labelledby="action-title" onCancel={(event) => {
+    event.preventDefault()
+    if (!pending) close()
+  }}>
+    <header className="dialog-header"><h2 id="action-title">{title}</h2><button className="icon-button" aria-label="关闭" disabled={pending} onClick={close}><X size={18} /></button></header>
+    <form className="dialog-body" onSubmit={submit}>
+      {report ? <>
+        <div className="report-meta">
+          <Badge tone={report.status === 'OPEN' ? 'amber' : 'neutral'}>{statusText[report.status]}</Badge>
+          <span>{report.serverName} / #{report.channelName}</span>
+        </div>
+        <dl className="report-details">
+          <dt>举报人</dt><dd>{report.reporterName}</dd>
+          <dt>被举报人</dt><dd>{report.authorName}</dd>
+          <dt>举报理由</dt><dd>{report.reason}</dd>
+          <dt>被举报消息</dt><dd>{report.body || '（消息已删除）'}</dd>
+          {report.resolution && <><dt>处理原因</dt><dd>{report.resolution}</dd></>}
+        </dl>
+        <section className="context">
+          <h3>频道上下文</h3>
+          {contextError ? <p className="error" role="alert">{contextError}</p> : !context
+            ? <p role="status">正在加载上下文…</p> : !context.length
+              ? <p>暂无上下文消息</p> : context.map((message) => <article key={message.id} className={String(message.id) === String(report.messageId) ? 'reported-message' : undefined}>
+                <div><strong>{message.authorName}</strong> <time dateTime={message.createdAt}>{date(message.createdAt)}</time></div>
+                <p>{message.deleted ? '（消息已删除）' : message.body}</p>
+              </article>)}
+        </section>
+      </> : selection.type !== 'reports' && <p className="target"><strong>{selection.item.name}</strong>{selection.type === 'users' && <small>{selection.item.email}</small>}</p>}
+      {canEdit && <>
+        {report && <label>结论<select value={decision} onChange={(event) => setDecision(event.target.value as typeof decision)}>
+          <option value="RESOLVED">标记为已处理</option><option value="DISMISSED">驳回举报</option>
+        </select></label>}
+        <label>处理原因<textarea rows={3} maxLength={500} required value={reason} onChange={(event) => setReason(event.target.value)} /></label>
+      </>}
+      {error && <p className="error" role="alert">{error}</p>}
+      <footer className="dialog-footer">
+        <button type="button" className="secondary" disabled={pending} onClick={close}>{canEdit ? '取消' : '关闭'}</button>
+        {canEdit && <button className="primary" type="submit" disabled={!reason.trim() || pending}>{pending ? '正在保存…' : '确认提交'}</button>}
+      </footer>
+    </form>
+  </dialog>
+}
+
+createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)
