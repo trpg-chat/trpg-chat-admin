@@ -3,11 +3,12 @@ import type { FormEvent, ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   ArrowLeft, ArrowRight, ArrowUpRight, BookOpen,
-  ChevronLeft, ChevronRight, CircleAlert, Flag, Layers3, LogOut, RefreshCw, Search, Shield,
+  ChevronLeft, ChevronRight, CircleAlert, Flag, Layers3, LogOut, Megaphone, RefreshCw, Search, Shield,
   Users, X,
 } from 'lucide-react'
 import { api, ApiError, errorMessage } from './api'
 import type { Account, Audit, ContextMessage, Page, Report, ReportStatus, ServerRow, UserRow } from './api'
+import { AnnouncementsPanel } from './Announcements'
 import './style.css'
 
 const tabs = [
@@ -15,6 +16,7 @@ const tabs = [
   { id: 'users', label: '用户管理', description: '查找账号，查看平台角色与封禁状态。', icon: Users },
   { id: 'servers', label: '服务器管理', description: '查看社区及服主，停用或恢复服务器。', icon: Layers3 },
   { id: 'audit', label: '审计日志', description: '追溯运营操作的执行者、对象和原因。', icon: BookOpen },
+  { id: 'announcements', label: '全服通知', description: '向所有跑团服务器的登录用户发布通知。', icon: Megaphone },
 ] as const
 
 type Tab = (typeof tabs)[number]['id']
@@ -153,7 +155,7 @@ function Console({ account, pending, error, logout, invalidate }: {
   const current = tabs.find((entry) => entry.id === tab)!
   const searchable = tab === 'users' || tab === 'servers'
   const searchLabel = tab === 'users' ? '搜索昵称或邮箱' : '搜索服务器名称或服主'
-  const headers: Record<Tab, string[]> = {
+  const headers: Record<Exclude<Tab, 'announcements'>, string[]> = {
     reports: ['举报内容', '来源', '状态', '提交时间', '操作'],
     users: ['账号', '角色', '状态', '注册时间', '操作'],
     servers: ['服务器', '服主', '状态', '创建时间', '操作'],
@@ -161,6 +163,7 @@ function Console({ account, pending, error, logout, invalidate }: {
   }
 
   useEffect(() => {
+    if (tab === 'announcements') return
     const controller = new AbortController()
     const params = new URLSearchParams({ page: String(page) })
     if (query && (tab === 'users' || tab === 'servers')) params.set('q', query)
@@ -224,7 +227,7 @@ function Console({ account, pending, error, logout, invalidate }: {
         </div>
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="notice" role="status">{notice}</p>}
-        <div className="panel">
+        {tab === 'announcements' ? <AnnouncementsPanel invalidate={invalidate} /> : <div className="panel">
           <div className="toolbar">
             <h2>{({ reports: '举报列表', users: '用户列表', servers: '服务器列表', audit: '操作记录' })[tab]}</h2>
             <div className="toolbar-actions">
@@ -289,7 +292,7 @@ function Console({ account, pending, error, logout, invalidate }: {
             <button className="icon-button" aria-label="上一页" disabled={!page || !list} onClick={() => setPage(page - 1)}><ChevronLeft size={18} /></button>
             <button className="icon-button" aria-label="下一页" disabled={!list?.hasMore} onClick={() => setPage(page + 1)}><ChevronRight size={18} /></button>
           </footer>
-        </div>
+        </div>}
       </section>
     </main>
     {selected && <ActionDialog selection={selected} close={() => setSelected(null)} invalidate={invalidate} saved={() => {
