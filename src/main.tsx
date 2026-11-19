@@ -9,13 +9,15 @@ import {
 import { api, ApiError, errorMessage } from './api'
 import type { Account, Audit, ContextMessage, Page, Report, ReportStatus, ServerRow, UserRow } from './api'
 import { AnnouncementsPanel } from './Announcements'
+import { AuditFilters } from './AuditFilters'
+import type { AuditFilterValues } from './AuditFilters'
 import './style.css'
 
 const tabs = [
   { id: 'reports', label: '举报处理', description: '查看举报内容和频道上下文，记录处理结论。', icon: Flag },
   { id: 'users', label: '用户管理', description: '查找账号，查看平台角色与封禁状态。', icon: Users },
   { id: 'servers', label: '服务器管理', description: '查看社区及服主，停用或恢复服务器。', icon: Layers3 },
-  { id: 'audit', label: '审计日志', description: '追溯运营操作的执行者、对象和原因。', icon: BookOpen },
+  { id: 'audit', label: '审计日志', description: '查看管理员登录、退出和运营操作记录。', icon: BookOpen },
   { id: 'announcements', label: '全服通知', description: '向所有跑团服务器的登录用户发布通知。', icon: Megaphone },
 ] as const
 
@@ -33,6 +35,7 @@ const auditActions: Record<string, string> = {
   DISABLE_SERVER: '停用服务器', ENABLE_SERVER: '恢复服务器',
   RESOLVED_REPORT: '处理举报', DISMISSED_REPORT: '驳回举报',
   PUBLISH_ANNOUNCEMENT: '发布全服通知', WITHDRAW_ANNOUNCEMENT: '撤回全服通知',
+  ADMIN_LOGIN_SUCCEEDED: '管理员登录成功', ADMIN_LOGIN_FAILED: '管理员登录失败', ADMIN_LOGOUT: '管理员退出',
 }
 const auditTargets: Record<string, string> = { USER: '用户', SERVER: '服务器', REPORT: '举报', ANNOUNCEMENT: '全服通知' }
 const searchLabels: Partial<Record<Tab, string>> = {
@@ -41,10 +44,11 @@ const searchLabels: Partial<Record<Tab, string>> = {
   audit: '搜索执行人、对象名称或原因',
 }
 
-function date(value: string) {
+function date(value: string, showSeconds = false) {
   const parsed = new Date(value)
   return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString('zh-CN', {
     year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+    second: showSeconds ? '2-digit' : undefined,
   })
 }
 
@@ -154,6 +158,7 @@ function Console({ account, pending, error, logout, invalidate }: {
   const [draft, setDraft] = useState('')
   const [filter, setFilter] = useState<ReportStatus | ''>('OPEN')
   const [auditAction, setAuditAction] = useState('')
+  const [auditFilters, setAuditFilters] = useState<AuditFilterValues>({})
   const [page, setPage] = useState(0)
   const [revision, setRevision] = useState(0)
   const [list, setList] = useState<Page<Row> | null>(null)
@@ -166,7 +171,7 @@ function Console({ account, pending, error, logout, invalidate }: {
     reports: ['举报内容', '来源', '状态', '提交时间', '操作'],
     users: ['账号', '角色', '状态', '注册时间', '操作'],
     servers: ['服务器', '服主', '状态', '创建时间', '操作'],
-    audit: ['执行人', '操作', '对象', '原因', '时间'],
+    audit: ['关联账号', '操作', '对象', '原因', '时间'],
   }
 
   useEffect(() => {
@@ -175,7 +180,12 @@ function Console({ account, pending, error, logout, invalidate }: {
     const params = new URLSearchParams({ page: String(page) })
     if (query && searchLabel) params.set('q', query)
     if (filter && tab === 'reports') params.set('status', filter)
-    if (auditAction && tab === 'audit') params.set('action', auditAction)
+    if (tab === 'audit') {
+      if (auditAction) params.set('action', auditAction)
+      if (auditFilters.account) params.set('account', auditFilters.account)
+      if (auditFilters.from) params.set('from', auditFilters.from)
+      if (auditFilters.before) params.set('before', auditFilters.before)
+    }
     setList(null)
     setLoadError('')
     api<Page<Row>>(`/admin/${tab}?${params}`, { signal: controller.signal })
@@ -186,7 +196,7 @@ function Console({ account, pending, error, logout, invalidate }: {
         else setLoadError(errorMessage(cause))
       })
     return () => controller.abort()
-  }, [tab, page, query, searchLabel, filter, auditAction, revision, invalidate])
+  }, [tab, page, query, searchLabel, filter, auditAction, auditFilters, revision, invalidate])
 
   function switchTab(next: Tab) {
     if (next === tab) return
@@ -196,6 +206,7 @@ function Console({ account, pending, error, logout, invalidate }: {
     setPage(0)
     setDraft('')
     setQuery('')
+    if (tab === 'audit') setAuditFilters({})
     setNotice('')
   }
 
@@ -263,6 +274,10 @@ function Console({ account, pending, error, logout, invalidate }: {
               <button className="icon-button" aria-label="刷新列表" title="刷新列表" onClick={() => setRevision((value) => value + 1)}><RefreshCw size={16} /></button>
             </div>
           </div>
+          {tab === 'audit' && <AuditFilters apply={(values) => {
+            setPage(0)
+            setAuditFilters(values)
+          }} />}
           {loadError ? <div className="empty">
             <CircleAlert size={24} /><p>{loadError}</p><button className="secondary" onClick={() => setRevision(revision + 1)}>重试</button>
           </div> : <div className="table-scroll">
@@ -292,14 +307,18 @@ function Console({ account, pending, error, logout, invalidate }: {
                     <td>{date(item.createdAt)}</td>
                     <td><button className="text-button" onClick={() => setSelected({ type: 'servers', item })}>{item.disabled ? '恢复' : '停用'} <ChevronRight size={16} /></button></td>
                   </> : <>
-                    <td><strong>{item.actorName}</strong>{item.actorId != null && <small>#{item.actorId}</small>}</td>
+                    <td>
+                      <strong>{item.actorName}</strong>
+                      {item.actorEmail && <small className="clip" title={item.actorEmail}>{item.actorEmail}</small>}
+                      {item.actorId != null && <small>#{item.actorId}</small>}
+                    </td>
                     <td>{auditActions[item.action] || item.action}</td>
                     <td>
                       {item.targetName && <strong className="clip" title={item.targetName}>{item.targetName}</strong>}
                       <small>{auditTargets[item.targetType] || item.targetType} #{item.targetId}</small>
                     </td>
                     <td className="audit-reason">{item.reason || '—'}</td>
-                    <td>{date(item.createdAt)}</td>
+                    <td>{date(item.createdAt, true)}</td>
                   </>}
                 </tr>)}
               </tbody>

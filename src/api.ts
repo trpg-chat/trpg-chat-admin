@@ -40,6 +40,7 @@ export type Report = {
 export type Audit = {
   id: Id
   actorId?: Id
+  actorEmail?: string
   actorName: string
   action: string
   targetType: string
