@@ -36,6 +36,7 @@ const auditActions: Record<string, string> = {
   RESOLVED_REPORT: '处理举报', DISMISSED_REPORT: '驳回举报',
   PUBLISH_ANNOUNCEMENT: '发布全服通知', WITHDRAW_ANNOUNCEMENT: '撤回全服通知',
   ADMIN_LOGIN_SUCCEEDED: '管理员登录成功', ADMIN_LOGIN_FAILED: '管理员登录失败', ADMIN_LOGOUT: '管理员退出',
+  ADMIN_LOGIN_LIMITED: '登录受限',
 }
 const auditTargets: Record<string, string> = { USER: '用户', SERVER: '服务器', REPORT: '举报', ANNOUNCEMENT: '全服通知' }
 const searchLabels: Partial<Record<Tab, string>> = {
