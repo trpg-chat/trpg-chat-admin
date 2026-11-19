@@ -39,10 +39,12 @@ export type Report = {
 
 export type Audit = {
   id: Id
+  actorId?: Id
   actorName: string
   action: string
   targetType: string
   targetId: Id
+  targetName?: string | null
   reason: string
   createdAt: string
 }

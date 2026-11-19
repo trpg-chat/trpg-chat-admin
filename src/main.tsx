@@ -32,6 +32,13 @@ const auditActions: Record<string, string> = {
   BAN_USER: '封禁用户', UNBAN_USER: '解封用户',
   DISABLE_SERVER: '停用服务器', ENABLE_SERVER: '恢复服务器',
   RESOLVED_REPORT: '处理举报', DISMISSED_REPORT: '驳回举报',
+  PUBLISH_ANNOUNCEMENT: '发布全服通知', WITHDRAW_ANNOUNCEMENT: '撤回全服通知',
+}
+const auditTargets: Record<string, string> = { USER: '用户', SERVER: '服务器', REPORT: '举报', ANNOUNCEMENT: '全服通知' }
+const searchLabels: Partial<Record<Tab, string>> = {
+  users: '搜索昵称或邮箱',
+  servers: '搜索服务器名称或服主',
+  audit: '搜索执行人、对象名称或原因',
 }
 
 function date(value: string) {
@@ -146,6 +153,7 @@ function Console({ account, pending, error, logout, invalidate }: {
   const [query, setQuery] = useState('')
   const [draft, setDraft] = useState('')
   const [filter, setFilter] = useState<ReportStatus | ''>('OPEN')
+  const [auditAction, setAuditAction] = useState('')
   const [page, setPage] = useState(0)
   const [revision, setRevision] = useState(0)
   const [list, setList] = useState<Page<Row> | null>(null)
@@ -153,8 +161,7 @@ function Console({ account, pending, error, logout, invalidate }: {
   const [selected, setSelected] = useState<Selection | null>(null)
   const [notice, setNotice] = useState('')
   const current = tabs.find((entry) => entry.id === tab)!
-  const searchable = tab === 'users' || tab === 'servers'
-  const searchLabel = tab === 'users' ? '搜索昵称或邮箱' : '搜索服务器名称或服主'
+  const searchLabel = searchLabels[tab]
   const headers: Record<Exclude<Tab, 'announcements'>, string[]> = {
     reports: ['举报内容', '来源', '状态', '提交时间', '操作'],
     users: ['账号', '角色', '状态', '注册时间', '操作'],
@@ -166,8 +173,9 @@ function Console({ account, pending, error, logout, invalidate }: {
     if (tab === 'announcements') return
     const controller = new AbortController()
     const params = new URLSearchParams({ page: String(page) })
-    if (query && (tab === 'users' || tab === 'servers')) params.set('q', query)
+    if (query && searchLabel) params.set('q', query)
     if (filter && tab === 'reports') params.set('status', filter)
+    if (auditAction && tab === 'audit') params.set('action', auditAction)
     setList(null)
     setLoadError('')
     api<Page<Row>>(`/admin/${tab}?${params}`, { signal: controller.signal })
@@ -178,7 +186,7 @@ function Console({ account, pending, error, logout, invalidate }: {
         else setLoadError(errorMessage(cause))
       })
     return () => controller.abort()
-  }, [tab, page, query, filter, revision, invalidate])
+  }, [tab, page, query, searchLabel, filter, auditAction, revision, invalidate])
 
   function switchTab(next: Tab) {
     if (next === tab) return
@@ -231,7 +239,7 @@ function Console({ account, pending, error, logout, invalidate }: {
           <div className="toolbar">
             <h2>{({ reports: '举报列表', users: '用户列表', servers: '服务器列表', audit: '操作记录' })[tab]}</h2>
             <div className="toolbar-actions">
-              {searchable && <form className="search" onSubmit={search}>
+              {searchLabel && <form className="search" onSubmit={search}>
                 <Search size={17} />
                 <input type="search" aria-label={searchLabel} placeholder={searchLabel} maxLength={100} value={draft} onChange={(event) => setDraft(event.target.value)} />
                 <button type="submit">搜索</button>
@@ -244,6 +252,13 @@ function Console({ account, pending, error, logout, invalidate }: {
                 <option value="OPEN">待处理</option>
                 <option value="RESOLVED">已处理</option>
                 <option value="DISMISSED">已驳回</option>
+              </select>}
+              {tab === 'audit' && <select aria-label="操作类型" value={auditAction} onChange={(event) => {
+                setAuditAction(event.target.value)
+                setPage(0)
+              }}>
+                <option value="">全部操作</option>
+                {Object.entries(auditActions).map(([action, label]) => <option key={action} value={action}>{label}</option>)}
               </select>}
               <button className="icon-button" aria-label="刷新列表" title="刷新列表" onClick={() => setRevision((value) => value + 1)}><RefreshCw size={16} /></button>
             </div>
@@ -277,10 +292,13 @@ function Console({ account, pending, error, logout, invalidate }: {
                     <td>{date(item.createdAt)}</td>
                     <td><button className="text-button" onClick={() => setSelected({ type: 'servers', item })}>{item.disabled ? '恢复' : '停用'} <ChevronRight size={16} /></button></td>
                   </> : <>
-                    <td><strong>{item.actorName}</strong></td>
+                    <td><strong>{item.actorName}</strong>{item.actorId != null && <small>#{item.actorId}</small>}</td>
                     <td>{auditActions[item.action] || item.action}</td>
-                    <td>{({ USER: '用户', SERVER: '服务器', REPORT: '举报' } as Record<string, string>)[item.targetType] || item.targetType}<small className="clip" title={String(item.targetId)}>{item.targetId}</small></td>
-                    <td className="audit-reason">{item.reason}</td>
+                    <td>
+                      {item.targetName && <strong className="clip" title={item.targetName}>{item.targetName}</strong>}
+                      <small>{auditTargets[item.targetType] || item.targetType} #{item.targetId}</small>
+                    </td>
+                    <td className="audit-reason">{item.reason || '—'}</td>
                     <td>{date(item.createdAt)}</td>
                   </>}
                 </tr>)}

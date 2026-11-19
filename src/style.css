@@ -113,7 +113,7 @@ input::placeholder { color: #68786e; }
 .panel { min-width: 0; background: var(--paper); border: 1px solid var(--line); border-radius: 13px; box-shadow: 0 3px 12px #2b423810; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; min-height: 68px; padding: 13px 17px; }
 .toolbar h2 { flex: 0 0 auto; font-size: 1rem; }
-.toolbar-actions { display: flex; align-items: center; gap: 8px; }
+.toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .toolbar select { width: auto; font-size: .84rem; padding-block: 9px; }
 .search { display: flex; align-items: center; gap: 5px; padding: 0 5px 0 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); }
 .search input { width: clamp(125px, 17vw, 220px); min-width: 0; border: 0; font-size: .85rem; }
