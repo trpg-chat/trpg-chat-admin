@@ -143,7 +143,7 @@ function App() {
   </div>
 }
 
-function Badge({ tone = 'neutral', children }: { tone?: 'neutral' | 'green' | 'red' | 'amber'; children: ReactNode }) {
+function Badge({ tone = 'neutral', children }: { tone?: 'neutral' | 'positive' | 'restricted' | 'pending'; children: ReactNode }) {
   return <span className={`badge ${tone}`}>{children}</span>
 }
 
@@ -292,19 +292,19 @@ function Console({ account, pending, error, logout, invalidate }: {
                   {'messageId' in item ? <>
                     <td><strong className="clip" title={item.body}>{item.body || '（消息已删除）'}</strong><small className="clip" title={item.reason}>{item.reason}</small></td>
                     <td>{item.serverName}<small>#{item.channelName}</small></td>
-                    <td><Badge tone={item.status === 'OPEN' ? 'amber' : item.status === 'RESOLVED' ? 'green' : 'neutral'}>{statusText[item.status]}</Badge></td>
+                    <td><Badge tone={item.status === 'OPEN' ? 'pending' : item.status === 'RESOLVED' ? 'positive' : 'neutral'}>{statusText[item.status]}</Badge></td>
                     <td>{date(item.createdAt)}</td>
                     <td><button className="text-button" onClick={() => setSelected({ type: 'reports', item })}>查看 <ChevronRight size={16} /></button></td>
                   </> : 'email' in item ? <>
                     <td><strong>{item.name}</strong>{item.email && <small>{item.email}</small>}</td>
                     <td>{item.platformAdmin ? '平台管理员' : '普通用户'}</td>
-                    <td><Badge tone={item.banned ? 'red' : 'green'}>{item.banned ? '已封禁' : '正常'}</Badge></td>
+                    <td><Badge tone={item.banned ? 'restricted' : 'positive'}>{item.banned ? '已封禁' : '正常'}</Badge></td>
                     <td>{date(item.createdAt)}</td>
                     <td>{item.platformAdmin ? '—' : <button className="text-button" onClick={() => setSelected({ type: 'users', item })}>{item.banned ? '解封' : '封禁'} <ChevronRight size={16} /></button>}</td>
                   </> : 'ownerName' in item ? <>
                     <td><strong>{item.name}</strong></td>
                     <td>{item.ownerName}</td>
-                    <td><Badge tone={item.disabled ? 'red' : 'green'}>{item.disabled ? '已停用' : '运行中'}</Badge></td>
+                    <td><Badge tone={item.disabled ? 'restricted' : 'positive'}>{item.disabled ? '已停用' : '运行中'}</Badge></td>
                     <td>{date(item.createdAt)}</td>
                     <td><button className="text-button" onClick={() => setSelected({ type: 'servers', item })}>{item.disabled ? '恢复' : '停用'} <ChevronRight size={16} /></button></td>
                   </> : <>
@@ -402,7 +402,7 @@ function ActionDialog({ selection, close, saved, invalidate }: {
     <form className="dialog-body" onSubmit={submit}>
       {report ? <>
         <div className="report-meta">
-          <Badge tone={report.status === 'OPEN' ? 'amber' : 'neutral'}>{statusText[report.status]}</Badge>
+          <Badge tone={report.status === 'OPEN' ? 'pending' : 'neutral'}>{statusText[report.status]}</Badge>
           <span>{report.serverName} / #{report.channelName}</span>
         </div>
         <dl className="report-details">
