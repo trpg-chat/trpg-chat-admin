@@ -2,7 +2,7 @@ export type Id = string | number
 
 export type Account = {
   id: Id
-  email: string
+  email: string | null
   name: string
   avatarUrl?: string
   platformAdmin: boolean

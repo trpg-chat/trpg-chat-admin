@@ -126,7 +126,7 @@ function App() {
       {!ready ? <p role="status">正在检查登录状态…</p> : account ? (
         <section className="auth-form">
           <h1>需要管理员权限</h1>
-          <p>当前账号 {account.email} 没有平台管理权限。</p>
+          <p>当前账号 {account.email ?? account.name} 没有平台管理权限。</p>
           <button className="primary" disabled={pending} onClick={logout}>切换账号 <ArrowRight size={17} /></button>
           {error && <p className="error" role="alert">{error}</p>}
         </section>
@@ -296,7 +296,7 @@ function Console({ account, pending, error, logout, invalidate }: {
                     <td>{date(item.createdAt)}</td>
                     <td><button className="text-button" onClick={() => setSelected({ type: 'reports', item })}>查看 <ChevronRight size={16} /></button></td>
                   </> : 'email' in item ? <>
-                    <td><strong>{item.name}</strong><small>{item.email}</small></td>
+                    <td><strong>{item.name}</strong>{item.email && <small>{item.email}</small>}</td>
                     <td>{item.platformAdmin ? '平台管理员' : '普通用户'}</td>
                     <td><Badge tone={item.banned ? 'red' : 'green'}>{item.banned ? '已封禁' : '正常'}</Badge></td>
                     <td>{date(item.createdAt)}</td>
@@ -421,7 +421,7 @@ function ActionDialog({ selection, close, saved, invalidate }: {
                 <p>{message.deleted ? '（消息已删除）' : message.body}</p>
               </article>)}
         </section>
-      </> : selection.type !== 'reports' && <p className="target"><strong>{selection.item.name}</strong>{selection.type === 'users' && <small>{selection.item.email}</small>}</p>}
+      </> : selection.type !== 'reports' && <p className="target"><strong>{selection.item.name}</strong>{selection.type === 'users' && selection.item.email && <small>{selection.item.email}</small>}</p>}
       {canEdit && <>
         {report && <label>结论<select value={decision} onChange={(event) => setDecision(event.target.value as typeof decision)}>
           <option value="RESOLVED">标记为已处理</option><option value="DISMISSED">驳回举报</option>
