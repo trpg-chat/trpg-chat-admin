@@ -3,12 +3,13 @@ import type { FormEvent, ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   ArrowLeft, ArrowRight, ArrowUpRight, BookOpen,
-  ChevronLeft, ChevronRight, CircleAlert, Flag, Layers3, LogOut, Megaphone, RefreshCw, Search, Shield,
+  ChevronLeft, ChevronRight, CircleAlert, Flag, Layers3, LogOut, Megaphone, Radio, RefreshCw, Search, Shield,
   Users, X,
 } from 'lucide-react'
 import { api, ApiError, errorMessage } from './api'
 import type { Account, Audit, ContextMessage, Page, Report, ReportStatus, ServerRow, UserRow } from './api'
 import { AnnouncementsPanel } from './Announcements'
+import { RealtimeCapacityPanel } from './RealtimeCapacity'
 import { AuditFilters } from './AuditFilters'
 import type { AuditFilterValues } from './AuditFilters'
 import './style.css'
@@ -17,6 +18,7 @@ const tabs = [
   { id: 'reports', label: '举报处理', description: '查看举报内容和频道上下文，记录处理结论。', icon: Flag },
   { id: 'users', label: '用户管理', description: '查找账号，查看平台角色与封禁状态。', icon: Users },
   { id: 'servers', label: '服务器管理', description: '查看社区及服主，停用或恢复服务器。', icon: Layers3 },
+  { id: 'realtime', label: '实时分片', description: '查看每个部署的连接余量、运行节点和分配的服务器数量。', icon: Radio },
   { id: 'audit', label: '审计日志', description: '查看管理员登录、退出和运营操作记录。', icon: BookOpen },
   { id: 'announcements', label: '全服通知', description: '向所有跑团服务器的登录用户发布通知。', icon: Megaphone },
 ] as const
@@ -168,7 +170,7 @@ function Console({ account, pending, error, logout, invalidate }: {
   const [notice, setNotice] = useState('')
   const current = tabs.find((entry) => entry.id === tab)!
   const searchLabel = searchLabels[tab]
-  const headers: Record<Exclude<Tab, 'announcements'>, string[]> = {
+  const headers: Record<Exclude<Tab, 'announcements' | 'realtime'>, string[]> = {
     reports: ['举报内容', '来源', '状态', '提交时间', '操作'],
     users: ['账号', '角色', '状态', '注册时间', '操作'],
     servers: ['服务器', '服主', '状态', '创建时间', '操作'],
@@ -176,7 +178,7 @@ function Console({ account, pending, error, logout, invalidate }: {
   }
 
   useEffect(() => {
-    if (tab === 'announcements') return
+    if (tab === 'announcements' || tab === 'realtime') return
     const controller = new AbortController()
     const params = new URLSearchParams({ page: String(page) })
     if (query && searchLabel) params.set('q', query)
@@ -247,7 +249,8 @@ function Console({ account, pending, error, logout, invalidate }: {
         </div>
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="notice" role="status">{notice}</p>}
-        {tab === 'announcements' ? <AnnouncementsPanel invalidate={invalidate} /> : <div className="panel">
+        {tab === 'announcements' ? <AnnouncementsPanel invalidate={invalidate} />
+          : tab === 'realtime' ? <RealtimeCapacityPanel invalidate={invalidate} /> : <div className="panel">
           <div className="toolbar">
             <h2>{({ reports: '举报列表', users: '用户列表', servers: '服务器列表', audit: '操作记录' })[tab]}</h2>
             <div className="toolbar-actions">
