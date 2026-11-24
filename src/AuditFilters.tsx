@@ -1,17 +1,16 @@
-import { useState } from 'react'
-import type { FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 
-export type AuditFilterValues = { account?: string; from?: string; before?: string }
+export type AuditFilterValues = { q?: string; action?: string; account?: string; from?: string; before?: string }
 
-export function AuditFilters({ apply }: { apply: (values: AuditFilterValues) => void }) {
+export function AuditFilters({ actions, apply }: { actions: Record<string, string>; apply: (values: AuditFilterValues) => void }) {
   const [error, setError] = useState('')
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
-    const account = String(form.get('account')).trim()
-    const start = String(form.get('start'))
-    const end = String(form.get('end'))
+    const read = (key: string) => String(form.get(key) ?? '').trim()
+    const start = read('start')
+    const end = read('end')
     const from = start ? Date.parse(start) : null
     // Include the entire selected end minute.
     const before = end ? Date.parse(end) + 60_000 : null
@@ -25,7 +24,7 @@ export function AuditFilters({ apply }: { apply: (values: AuditFilterValues) => 
     }
     setError('')
     apply({
-      account: account || undefined,
+      q: read('q'), action: read('action'), account: read('account'),
       from: from == null ? undefined : new Date(from).toISOString(),
       before: before == null ? undefined : new Date(before).toISOString(),
     })
@@ -35,12 +34,17 @@ export function AuditFilters({ apply }: { apply: (values: AuditFilterValues) => 
     setError('')
     apply({})
   }}>
-    <label>账号<input name="account" type="search" maxLength={254} placeholder="邮箱或账号 ID" /></label>
+    <label>关键词<input name="q" type="search" maxLength={100} placeholder="执行人、对象名称或原因" /></label>
+    <label>操作类型<select name="action" defaultValue="">
+      <option value="">全部操作</option>
+      {Object.entries(actions).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+    </select></label>
+    <label>关联账号<input name="account" type="search" maxLength={254} placeholder="邮箱或账号 ID" /></label>
     <label>开始时间<input name="start" type="datetime-local" /></label>
     <label>结束时间<input name="end" type="datetime-local" /></label>
     <div className="toolbar-actions">
       <button className="primary" type="submit">应用筛选</button>
-      <button className="secondary" type="reset">清除账号和时间</button>
+      <button className="secondary" type="reset">重置</button>
     </div>
     {error && <p className="error" role="alert">{error}</p>}
   </form>
