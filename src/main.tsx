@@ -3,20 +3,25 @@ import type { FormEvent, ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   ArrowLeft, ArrowRight, ArrowUpRight, BookOpen,
-  ChevronLeft, ChevronRight, CircleAlert, Flag, Layers3, LogOut, Megaphone, RefreshCw, Search, Shield,
+  ChevronLeft, ChevronRight, CircleAlert, Flag, Layers3, LogOut, Megaphone, Radio, RefreshCw, Search, Menu,
   Users, X,
 } from 'lucide-react'
 import { api, ApiError, errorMessage } from './api'
 import type { Account, Audit, ContextMessage, Page, Report, ReportStatus, ServerRow, UserRow } from './api'
 import { AnnouncementsPanel } from './Announcements'
+import { RealtimeCapacityPanel } from './RealtimeCapacity'
+import { AuditFilters } from './AuditFilters'
+import type { AuditFilterValues } from './AuditFilters'
+import { Modal } from './Modal'
 import './style.css'
 
 const tabs = [
   { id: 'reports', label: '举报处理', description: '查看举报内容和频道上下文，记录处理结论。', icon: Flag },
   { id: 'users', label: '用户管理', description: '查找账号，查看平台角色与封禁状态。', icon: Users },
   { id: 'servers', label: '服务器管理', description: '查看社区及服主，停用或恢复服务器。', icon: Layers3 },
-  { id: 'audit', label: '审计日志', description: '追溯运营操作的执行者、对象和原因。', icon: BookOpen },
   { id: 'announcements', label: '全服通知', description: '向所有跑团服务器的登录用户发布通知。', icon: Megaphone },
+  { id: 'audit', label: '审计日志', description: '查看管理员登录、退出和运营操作记录。', icon: BookOpen },
+  { id: 'realtime', label: '实时分片', description: '查看每个部署的连接余量、运行节点和分配的服务器数量。', icon: Radio },
 ] as const
 
 type Tab = (typeof tabs)[number]['id']
@@ -32,17 +37,26 @@ const auditActions: Record<string, string> = {
   BAN_USER: '封禁用户', UNBAN_USER: '解封用户',
   DISABLE_SERVER: '停用服务器', ENABLE_SERVER: '恢复服务器',
   RESOLVED_REPORT: '处理举报', DISMISSED_REPORT: '驳回举报',
+  PUBLISH_ANNOUNCEMENT: '发布全服通知', WITHDRAW_ANNOUNCEMENT: '撤回全服通知',
+  ADMIN_LOGIN_SUCCEEDED: '管理员登录成功', ADMIN_LOGIN_FAILED: '管理员登录失败', ADMIN_LOGOUT: '管理员退出',
+  ADMIN_LOGIN_LIMITED: '登录受限',
+}
+const auditTargets: Record<string, string> = { USER: '用户', SERVER: '服务器', REPORT: '举报', ANNOUNCEMENT: '全服通知' }
+const searchLabels: Partial<Record<Tab, string>> = {
+  users: '搜索昵称或邮箱',
+  servers: '搜索服务器名称或服主',
 }
 
-function date(value: string) {
+function date(value: string, showSeconds = false) {
   const parsed = new Date(value)
   return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString('zh-CN', {
     year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+    second: showSeconds ? '2-digit' : undefined,
   })
 }
 
 function Brand() {
-  return <div className="brand"><span className="brand-mark"><Shield size={18} /></span><div>TRPG Chat<small>运营后台</small></div></div>
+  return <div className="brand"><span className="brand-mark" aria-hidden="true">录</span><div>TRPG Chat<small>团录 · 运营后台</small></div></div>
 }
 
 function App() {
@@ -107,14 +121,14 @@ function App() {
   return <div className="auth">
     <aside className="auth-aside">
       <Brand />
-      <div className="auth-emblem" aria-hidden="true"><Shield strokeWidth={0.5} /><span /><span /></div>
+      <div className="auth-emblem" aria-hidden="true"><BookOpen strokeWidth={0.75} /></div>
     </aside>
     <main className="auth-main">
       {chatUrl && <a href={chatUrl} className="back-link"><ArrowLeft size={16} /> 返回聊天</a>}
       {!ready ? <p role="status">正在检查登录状态…</p> : account ? (
         <section className="auth-form">
           <h1>需要管理员权限</h1>
-          <p>当前账号 {account.email} 没有平台管理权限。</p>
+          <p>当前账号 {account.email ?? account.name} 没有平台管理权限。</p>
           <button className="primary" disabled={pending} onClick={logout}>切换账号 <ArrowRight size={17} /></button>
           {error && <p className="error" role="alert">{error}</p>}
         </section>
@@ -131,7 +145,7 @@ function App() {
   </div>
 }
 
-function Badge({ tone = 'neutral', children }: { tone?: 'neutral' | 'green' | 'red' | 'amber'; children: ReactNode }) {
+function Badge({ tone = 'neutral', children }: { tone?: 'neutral' | 'positive' | 'restricted' | 'pending'; children: ReactNode }) {
   return <span className={`badge ${tone}`}>{children}</span>
 }
 
@@ -146,6 +160,10 @@ function Console({ account, pending, error, logout, invalidate }: {
   const [query, setQuery] = useState('')
   const [draft, setDraft] = useState('')
   const [filter, setFilter] = useState<ReportStatus | ''>('OPEN')
+  const [navOpen, setNavOpen] = useState(false)
+  const navToggle = useRef<HTMLButtonElement>(null)
+  const sectionHeading = useRef<HTMLHeadingElement>(null)
+  const [auditFilters, setAuditFilters] = useState<AuditFilterValues>({})
   const [page, setPage] = useState(0)
   const [revision, setRevision] = useState(0)
   const [list, setList] = useState<Page<Row> | null>(null)
@@ -153,21 +171,25 @@ function Console({ account, pending, error, logout, invalidate }: {
   const [selected, setSelected] = useState<Selection | null>(null)
   const [notice, setNotice] = useState('')
   const current = tabs.find((entry) => entry.id === tab)!
-  const searchable = tab === 'users' || tab === 'servers'
-  const searchLabel = tab === 'users' ? '搜索昵称或邮箱' : '搜索服务器名称或服主'
-  const headers: Record<Exclude<Tab, 'announcements'>, string[]> = {
+  const searchLabel = searchLabels[tab]
+  const headers: Record<Exclude<Tab, 'announcements' | 'realtime'>, string[]> = {
     reports: ['举报内容', '来源', '状态', '提交时间', '操作'],
     users: ['账号', '角色', '状态', '注册时间', '操作'],
     servers: ['服务器', '服主', '状态', '创建时间', '操作'],
-    audit: ['执行人', '操作', '对象', '原因', '时间'],
+    audit: ['关联账号', '操作', '对象', '原因', '时间'],
   }
 
   useEffect(() => {
-    if (tab === 'announcements') return
+    if (tab === 'announcements' || tab === 'realtime') return
     const controller = new AbortController()
     const params = new URLSearchParams({ page: String(page) })
-    if (query && (tab === 'users' || tab === 'servers')) params.set('q', query)
+    if (query && searchLabel) params.set('q', query)
     if (filter && tab === 'reports') params.set('status', filter)
+    if (tab === 'audit') {
+      for (const [key, value] of Object.entries(auditFilters)) {
+        if (value) params.set(key, value)
+      }
+    }
     setList(null)
     setLoadError('')
     api<Page<Row>>(`/admin/${tab}?${params}`, { signal: controller.signal })
@@ -178,9 +200,13 @@ function Console({ account, pending, error, logout, invalidate }: {
         else setLoadError(errorMessage(cause))
       })
     return () => controller.abort()
-  }, [tab, page, query, filter, revision, invalidate])
+  }, [tab, page, query, searchLabel, filter, auditFilters, revision, invalidate])
 
   function switchTab(next: Tab) {
+    if (navOpen) {
+      setNavOpen(false)
+      navToggle.current?.focus()
+    }
     if (next === tab) return
     setList(null)
     setLoadError('')
@@ -188,6 +214,7 @@ function Console({ account, pending, error, logout, invalidate }: {
     setPage(0)
     setDraft('')
     setQuery('')
+    if (tab === 'audit') setAuditFilters({})
     setNotice('')
   }
 
@@ -198,97 +225,108 @@ function Console({ account, pending, error, logout, invalidate }: {
   }
 
   return <div className="console-shell">
-    <aside className="sidebar">
-      <Brand />
-      <nav aria-label="运营模块">
-        {tabs.map(({ id, label, icon: Icon }) => (
-          <button key={id} aria-current={id === tab ? 'page' : undefined} onClick={() => switchTab(id)}>
-            <Icon size={18} /> {label}
-          </button>
-        ))}
-      </nav>
-      <div className="sidebar-actions">
-        {chatUrl && <a href={chatUrl}><ArrowUpRight size={17} /> 返回聊天</a>}
-        <button disabled={pending} onClick={logout}><LogOut size={17} /> 退出登录</button>
+    <aside className="sidebar" onKeyDown={event => {
+      if (navOpen && event.key === 'Escape') {
+        setNavOpen(false)
+        navToggle.current?.focus()
+      }
+    }}>
+      <div className="sidebar-header">
+        <Brand />
+        <button className="secondary nav-toggle" aria-expanded={navOpen} aria-controls="console-menu" ref={navToggle} onClick={() => setNavOpen(!navOpen)}>
+          {navOpen ? <X size={17} /> : <Menu size={17} />} 菜单
+        </button>
+      </div>
+      <div className={navOpen ? 'sidebar-body open' : 'sidebar-body'} id="console-menu">
+        <nav aria-label="运营模块">
+          {tabs.map(({ id, label, icon: Icon }) => (
+            <button key={id} aria-current={id === tab ? 'page' : undefined} onClick={() => switchTab(id)}>
+              <Icon size={18} /> {label}
+            </button>
+          ))}
+        </nav>
+        <div className="sidebar-actions">
+          <div className="operator"><span className="avatar" aria-hidden="true">{Array.from(account.name)[0] || '管'}</span><div><strong>{account.name}</strong><small>平台管理员</small></div></div>
+          {chatUrl && <a href={chatUrl}><ArrowUpRight size={17} /> 返回聊天</a>}
+          <button disabled={pending} onClick={logout}><LogOut size={17} /> 退出登录</button>
+        </div>
       </div>
     </aside>
     <main className="workspace">
-      <header className="topbar">
-        <span><Shield size={16} /> 平台管理</span>
-        <div className="operator"><span className="avatar">{Array.from(account.name)[0] || '管'}</span>{account.name}</div>
-      </header>
       <section className="workspace-content" aria-labelledby="section-title">
-        <div className="intro">
-          <div>
-            <h1 id="section-title">{current.label}</h1>
-            <p>{current.description}</p>
-          </div>
-          <current.icon size={32} aria-hidden="true" />
-        </div>
+        <header className="intro">
+          <h1 id="section-title" ref={sectionHeading} tabIndex={-1}>{current.label}</h1>
+          <p>{current.description}</p>
+        </header>
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="notice" role="status">{notice}</p>}
-        {tab === 'announcements' ? <AnnouncementsPanel invalidate={invalidate} /> : <div className="panel">
+        {tab === 'announcements' ? <AnnouncementsPanel invalidate={invalidate} />
+          : tab === 'realtime' ? <RealtimeCapacityPanel invalidate={invalidate} /> : <div className="panel">
           <div className="toolbar">
-            <h2>{({ reports: '举报列表', users: '用户列表', servers: '服务器列表', audit: '操作记录' })[tab]}</h2>
-            <div className="toolbar-actions">
-              {searchable && <form className="search" onSubmit={search}>
-                <Search size={17} />
-                <input type="search" aria-label={searchLabel} placeholder={searchLabel} maxLength={100} value={draft} onChange={(event) => setDraft(event.target.value)} />
-                <button type="submit">搜索</button>
-              </form>}
-              {tab === 'reports' && <select aria-label="举报状态" value={filter} onChange={(event) => {
-                setFilter(event.target.value as ReportStatus | '')
-                setPage(0)
-              }}>
-                <option value="">全部状态</option>
-                <option value="OPEN">待处理</option>
-                <option value="RESOLVED">已处理</option>
-                <option value="DISMISSED">已驳回</option>
-              </select>}
-              <button className="icon-button" aria-label="刷新列表" title="刷新列表" onClick={() => setRevision((value) => value + 1)}><RefreshCw size={16} /></button>
-            </div>
+            {tab === 'reports' ? <div className="status-filters" role="group" aria-label="举报状态">
+              {(['OPEN', 'RESOLVED', 'DISMISSED', ''] as const).map(value => <button key={value} type="button"
+                aria-pressed={filter === value} onClick={() => { setFilter(value); setPage(0) }}>
+                {value ? statusText[value] : '全部'}
+              </button>)}
+            </div> : searchLabel ? <form className="search" onSubmit={search}>
+              <Search size={17} aria-hidden="true" />
+              <input type="search" aria-label={searchLabel} placeholder={searchLabel} maxLength={100} value={draft} onChange={event => setDraft(event.target.value)} />
+              <button className="secondary" type="submit">搜索</button>
+            </form> : <h2>筛选条件</h2>}
+            <button className="icon-button refresh" aria-label="刷新列表" title="刷新列表" onClick={() => setRevision(value => value + 1)}><RefreshCw size={16} /></button>
           </div>
+          {tab === 'audit' && <AuditFilters actions={auditActions} apply={values => {
+            setPage(0)
+            setAuditFilters(values)
+          }} />}
           {loadError ? <div className="empty">
             <CircleAlert size={24} /><p>{loadError}</p><button className="secondary" onClick={() => setRevision(revision + 1)}>重试</button>
           </div> : <div className="table-scroll">
-            <table>
+            <table className={tab === 'audit' ? 'ledger audit-table' : 'ledger action-table'} aria-label={current.label} role="table">
               <thead><tr>{headers[tab].map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
               <tbody>
-                {!list?.items.length && <tr><td colSpan={5}><div className="empty" role="status">
+                {!list?.items.length && <tr><td colSpan={5} className="empty-cell"><div className="empty" role="status">
                   <current.icon size={26} /><p>{list ? '暂无符合条件的记录' : '正在加载…'}</p>
                 </div></td></tr>}
                 {list?.items.map((item) => <tr key={item.id}>
                   {'messageId' in item ? <>
                     <td><strong className="clip" title={item.body}>{item.body || '（消息已删除）'}</strong><small className="clip" title={item.reason}>{item.reason}</small></td>
-                    <td>{item.serverName}<small>#{item.channelName}</small></td>
-                    <td><Badge tone={item.status === 'OPEN' ? 'amber' : item.status === 'RESOLVED' ? 'green' : 'neutral'}>{statusText[item.status]}</Badge></td>
-                    <td>{date(item.createdAt)}</td>
-                    <td><button className="text-button" onClick={() => setSelected({ type: 'reports', item })}>查看 <ChevronRight size={16} /></button></td>
+                    <td data-label="来源">{item.serverName}<small>#{item.channelName}</small></td>
+                    <td><Badge tone={item.status === 'OPEN' ? 'pending' : item.status === 'RESOLVED' ? 'positive' : 'neutral'}>{statusText[item.status]}</Badge></td>
+                    <td data-label="提交时间"><time dateTime={item.createdAt}>{date(item.createdAt)}</time></td>
+                    <td><button className="text-button" onClick={() => setSelected({ type: 'reports', item })}>{item.status === 'OPEN' ? '审核' : '查看'} <ChevronRight size={16} /></button></td>
                   </> : 'email' in item ? <>
-                    <td><strong>{item.name}</strong><small>{item.email}</small></td>
-                    <td>{item.platformAdmin ? '平台管理员' : '普通用户'}</td>
-                    <td><Badge tone={item.banned ? 'red' : 'green'}>{item.banned ? '已封禁' : '正常'}</Badge></td>
-                    <td>{date(item.createdAt)}</td>
-                    <td>{item.platformAdmin ? '—' : <button className="text-button" onClick={() => setSelected({ type: 'users', item })}>{item.banned ? '解封' : '封禁'} <ChevronRight size={16} /></button>}</td>
+                    <td><strong>{item.name}</strong>{item.email && <small>{item.email}</small>}</td>
+                    <td data-label="角色">{item.platformAdmin ? '平台管理员' : '普通用户'}</td>
+                    <td><Badge tone={item.banned ? 'restricted' : 'positive'}>{item.banned ? '已封禁' : '正常'}</Badge></td>
+                    <td data-label="注册时间"><time dateTime={item.createdAt}>{date(item.createdAt)}</time></td>
+                    <td>{item.platformAdmin ? <span aria-label="管理员账号受保护">—</span> : <button className="text-button" onClick={() => setSelected({ type: 'users', item })}>{item.banned ? '解封' : '封禁'} <ChevronRight size={16} /></button>}</td>
                   </> : 'ownerName' in item ? <>
                     <td><strong>{item.name}</strong></td>
-                    <td>{item.ownerName}</td>
-                    <td><Badge tone={item.disabled ? 'red' : 'green'}>{item.disabled ? '已停用' : '运行中'}</Badge></td>
-                    <td>{date(item.createdAt)}</td>
+                    <td data-label="服主">{item.ownerName}</td>
+                    <td><Badge tone={item.disabled ? 'restricted' : 'positive'}>{item.disabled ? '已停用' : '运行中'}</Badge></td>
+                    <td data-label="创建时间"><time dateTime={item.createdAt}>{date(item.createdAt)}</time></td>
                     <td><button className="text-button" onClick={() => setSelected({ type: 'servers', item })}>{item.disabled ? '恢复' : '停用'} <ChevronRight size={16} /></button></td>
                   </> : <>
-                    <td><strong>{item.actorName}</strong></td>
-                    <td>{auditActions[item.action] || item.action}</td>
-                    <td>{({ USER: '用户', SERVER: '服务器', REPORT: '举报' } as Record<string, string>)[item.targetType] || item.targetType}<small className="clip" title={String(item.targetId)}>{item.targetId}</small></td>
-                    <td className="audit-reason">{item.reason}</td>
-                    <td>{date(item.createdAt)}</td>
+                    <td>
+                      <strong>{item.actorName}</strong>
+                      {item.actorEmail && <small className="clip" title={item.actorEmail}>{item.actorEmail}</small>}
+                      {item.actorId != null && <small>#{item.actorId}</small>}
+                    </td>
+                    <td data-label="操作">{auditActions[item.action] || item.action}</td>
+                    <td data-label="对象">
+                      {item.targetName && <strong className="clip" title={item.targetName}>{item.targetName}</strong>}
+                      <small>{auditTargets[item.targetType] || item.targetType} #{item.targetId}</small>
+                    </td>
+                    <td data-label="原因" className="audit-reason">{item.reason || '—'}</td>
+                    <td data-label="时间"><time dateTime={item.createdAt}>{date(item.createdAt, true)}</time></td>
                   </>}
                 </tr>)}
               </tbody>
             </table>
           </div>}
           <footer className="pagination">
-            <span>第 {page + 1} 页</span>
+            <span>第 {page + 1} 页{list && ` · 本页 ${list.items.length} 条`}</span>
             <button className="icon-button" aria-label="上一页" disabled={!page || !list} onClick={() => setPage(page - 1)}><ChevronLeft size={18} /></button>
             <button className="icon-button" aria-label="下一页" disabled={!list?.hasMore} onClick={() => setPage(page + 1)}><ChevronRight size={18} /></button>
           </footer>
@@ -298,7 +336,8 @@ function Console({ account, pending, error, logout, invalidate }: {
     {selected && <ActionDialog selection={selected} close={() => setSelected(null)} invalidate={invalidate} saved={() => {
       setSelected(null)
       setNotice('处理结果已保存。')
-      setRevision(revision + 1)
+      setRevision(value => value + 1)
+      requestAnimationFrame(() => sectionHeading.current?.focus())
     }} />}
   </div>
 }
@@ -309,7 +348,6 @@ function ActionDialog({ selection, close, saved, invalidate }: {
   saved: () => void
   invalidate: () => void
 }) {
-  const dialog = useRef<HTMLDialogElement>(null)
   const [reason, setReason] = useState('')
   const [decision, setDecision] = useState<'RESOLVED' | 'DISMISSED'>('RESOLVED')
   const [pending, setPending] = useState(false)
@@ -323,16 +361,22 @@ function ActionDialog({ selection, close, saved, invalidate }: {
     : selection.type === 'users' ? (selection.item.banned ? '解封用户' : '封禁用户')
       : (selection.item.disabled ? '恢复服务器' : '停用服务器')
 
-  useEffect(() => { dialog.current?.showModal() }, [])
+  const confirmLabel = report ? (decision === 'RESOLVED' ? '标记为已处理' : '驳回举报') : title
+  const impact = selection.type === 'users' && !selection.item.banned ? '封禁会结束该账号的登录会话。'
+    : selection.type === 'servers' && !selection.item.disabled ? '停用后，成员将无法访问此服务器。' : ''
 
   useEffect(() => {
     if (reportId === undefined) return
     const controller = new AbortController()
     api<ContextMessage[]>(`/admin/reports/${reportId}/context`, { signal: controller.signal })
-      .then(setContext)
-      .catch((cause) => { if (!controller.signal.aborted) setContextError(errorMessage(cause)) })
+      .then(next => { if (!controller.signal.aborted) setContext(next) })
+      .catch(cause => {
+        if (controller.signal.aborted) return
+        if (cause instanceof ApiError && cause.status === 401) invalidate()
+        else setContextError(errorMessage(cause))
+      })
     return () => controller.abort()
-  }, [reportId])
+  }, [reportId, invalidate])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -356,47 +400,50 @@ function ActionDialog({ selection, close, saved, invalidate }: {
     }
   }
 
-  return <dialog ref={dialog} aria-labelledby="action-title" onCancel={(event) => {
-    event.preventDefault()
-    if (!pending) close()
-  }}>
-    <header className="dialog-header"><h2 id="action-title">{title}</h2><button className="icon-button" aria-label="关闭" disabled={pending} onClick={close}><X size={18} /></button></header>
-    <form className="dialog-body" onSubmit={submit}>
-      {report ? <>
-        <div className="report-meta">
-          <Badge tone={report.status === 'OPEN' ? 'amber' : 'neutral'}>{statusText[report.status]}</Badge>
-          <span>{report.serverName} / #{report.channelName}</span>
-        </div>
-        <dl className="report-details">
-          <dt>举报人</dt><dd>{report.reporterName}</dd>
-          <dt>被举报人</dt><dd>{report.authorName}</dd>
-          <dt>举报理由</dt><dd>{report.reason}</dd>
-          <dt>被举报消息</dt><dd>{report.body || '（消息已删除）'}</dd>
-          {report.resolution && <><dt>处理原因</dt><dd>{report.resolution}</dd></>}
-        </dl>
-        <section className="context">
-          <h3>频道上下文</h3>
-          {contextError ? <p className="error" role="alert">{contextError}</p> : !context
-            ? <p role="status">正在加载上下文…</p> : !context.length
-              ? <p>暂无上下文消息</p> : context.map((message) => <article key={message.id} className={String(message.id) === String(report.messageId) ? 'reported-message' : undefined}>
-                <div><strong>{message.authorName}</strong> <time dateTime={message.createdAt}>{date(message.createdAt)}</time></div>
-                <p>{message.deleted ? '（消息已删除）' : message.body}</p>
-              </article>)}
-        </section>
-      </> : selection.type !== 'reports' && <p className="target"><strong>{selection.item.name}</strong>{selection.type === 'users' && <small>{selection.item.email}</small>}</p>}
-      {canEdit && <>
-        {report && <label>结论<select value={decision} onChange={(event) => setDecision(event.target.value as typeof decision)}>
-          <option value="RESOLVED">标记为已处理</option><option value="DISMISSED">驳回举报</option>
-        </select></label>}
-        <label>处理原因<textarea rows={3} maxLength={500} required value={reason} onChange={(event) => setReason(event.target.value)} /></label>
-      </>}
-      {error && <p className="error" role="alert">{error}</p>}
+  return <Modal title={title} close={close} pending={pending}>
+    <form className="dialog-form" onSubmit={submit}>
+      <div className="dialog-body">
+        {report ? <>
+          <div className="report-meta">
+            <Badge tone={report.status === 'OPEN' ? 'pending' : 'neutral'}>{statusText[report.status]}</Badge>
+            <span>{report.serverName} / #{report.channelName}</span>
+          </div>
+          <dl className="report-details">
+            <dt>提交时间</dt><dd><time dateTime={report.createdAt}>{date(report.createdAt)}</time></dd>
+            <dt>举报人</dt><dd>{report.reporterName}</dd>
+            <dt>被举报人</dt><dd>{report.authorName}</dd>
+            <dt>举报理由</dt><dd>{report.reason}</dd>
+            <dt>被举报消息</dt><dd>{report.body || '（消息已删除）'}</dd>
+            {report.resolution && <><dt>处理原因</dt><dd>{report.resolution}</dd></>}
+          </dl>
+          <details className="context" open>
+            <summary>频道上下文</summary>
+            {contextError ? <p className="error" role="alert">{contextError}</p> : !context
+              ? <p role="status">正在加载上下文…</p> : !context.length
+                ? <p>暂无上下文消息</p> : context.map((message) => <article key={message.id} className={String(message.id) === String(report.messageId) ? 'reported-message' : undefined}>
+                  <div><strong>{message.authorName}</strong> {String(message.id) === String(report.messageId) && <span className="message-marker">被举报消息</span>} <time dateTime={message.createdAt}>{date(message.createdAt)}</time></div>
+                  <p>{message.deleted ? '（消息已删除）' : message.body}</p>
+                </article>)}
+          </details>
+        </> : selection.type !== 'reports' && <div className="target">
+          <span>{selection.type === 'users' ? '目标账号' : '目标服务器'} #{selection.item.id}</span><strong>{selection.item.name}</strong>
+          {selection.type === 'users' ? selection.item.email && <small>{selection.item.email}</small> : <small>服主 · {selection.item.ownerName}</small>}
+          {impact && <p className="impact"><CircleAlert size={15} />{impact}</p>}
+        </div>}
+        {canEdit && <>
+          {report && <label>结论<select value={decision} onChange={(event) => setDecision(event.target.value as typeof decision)}>
+            <option value="RESOLVED">标记为已处理</option><option value="DISMISSED">驳回举报</option>
+          </select></label>}
+          <label>处理原因<textarea rows={3} maxLength={500} required value={reason} onChange={(event) => setReason(event.target.value)} /></label>
+        </>}
+        {error && <p className="error" role="alert">{error}</p>}
+      </div>
       <footer className="dialog-footer">
         <button type="button" className="secondary" disabled={pending} onClick={close}>{canEdit ? '取消' : '关闭'}</button>
-        {canEdit && <button className="primary" type="submit" disabled={!reason.trim() || pending}>{pending ? '正在保存…' : '确认提交'}</button>}
+        {canEdit && <button className="primary" type="submit" disabled={!reason.trim() || pending}>{pending ? '正在保存…' : confirmLabel}</button>}
       </footer>
     </form>
-  </dialog>
+  </Modal>
 }
 
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)

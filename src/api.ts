@@ -2,7 +2,7 @@ export type Id = string | number
 
 export type Account = {
   id: Id
-  email: string
+  email: string | null
   name: string
   avatarUrl?: string
   platformAdmin: boolean
@@ -39,10 +39,13 @@ export type Report = {
 
 export type Audit = {
   id: Id
+  actorId?: Id
+  actorEmail?: string
   actorName: string
   action: string
   targetType: string
   targetId: Id
+  targetName?: string | null
   reason: string
   createdAt: string
 }
