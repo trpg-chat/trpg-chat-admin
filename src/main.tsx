@@ -3,7 +3,7 @@ import type { FormEvent, ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   ArrowLeft, ArrowRight, ArrowUpRight, BookOpen,
-  ChevronLeft, ChevronRight, CircleAlert, Flag, Layers3, LogOut, Megaphone, Plus, Radio, RefreshCw, Search, Menu,
+  ChevronLeft, ChevronRight, CircleAlert, Flag, Layers3, LayoutDashboard, LogOut, Megaphone, Plus, Radio, RefreshCw, Search, Menu,
   Users, X,
 } from 'lucide-react'
 import { api, ApiError, errorMessage } from './api'
@@ -14,9 +14,11 @@ import { AuditFilters } from './AuditFilters'
 import type { AuditFilterValues } from './AuditFilters'
 import { Modal } from './Modal'
 import { UserManagementDialog } from './UserManagement'
+import { DashboardPanel } from './Dashboard'
 import './style.css'
 
 const tabs = [
+  { id: 'dashboard', label: '数据大屏', icon: LayoutDashboard },
   { id: 'reports', label: '举报处理', description: '查看举报内容和频道上下文，记录处理结论。', icon: Flag },
   { id: 'users', label: '用户管理', description: '创建账号、编辑资料、重置密码并管理会话和权限。', icon: Users },
   { id: 'servers', label: '服务器管理', description: '查看社区及服主，停用或恢复服务器。', icon: Layers3 },
@@ -166,7 +168,7 @@ function Console({ account, pending, error, logout, invalidate, updateAccount }:
   invalidate: (message?: string) => void
   updateAccount: (profile: Pick<Account, 'name' | 'email' | 'avatarUrl'>) => void
 }) {
-  const [tab, setTab] = useState<Tab>('reports')
+  const [tab, setTab] = useState<Tab>('dashboard')
   const [query, setQuery] = useState('')
   const [draft, setDraft] = useState('')
   const [filter, setFilter] = useState<ReportStatus | ''>('OPEN')
@@ -183,7 +185,7 @@ function Console({ account, pending, error, logout, invalidate, updateAccount }:
   const [notice, setNotice] = useState('')
   const current = tabs.find((entry) => entry.id === tab)!
   const searchLabel = searchLabels[tab]
-  const headers: Record<Exclude<Tab, 'announcements' | 'realtime'>, string[]> = {
+  const headers: Record<Exclude<Tab, 'dashboard' | 'announcements' | 'realtime'>, string[]> = {
     reports: ['举报内容', '来源', '状态', '提交时间', '操作'],
     users: ['账号', '角色', '状态', '注册时间', '操作'],
     servers: ['服务器', '服主', '状态', '创建时间', '操作'],
@@ -191,7 +193,7 @@ function Console({ account, pending, error, logout, invalidate, updateAccount }:
   }
 
   useEffect(() => {
-    if (tab === 'announcements' || tab === 'realtime') return
+    if (tab === 'dashboard' || tab === 'announcements' || tab === 'realtime') return
     const controller = new AbortController()
     const params = new URLSearchParams({ page: String(page) })
     if (query && searchLabel) params.set('q', query)
@@ -286,14 +288,15 @@ function Console({ account, pending, error, logout, invalidate, updateAccount }:
       </div>
     </aside>
     <main className="workspace">
-      <section className="workspace-content" aria-labelledby="section-title">
-        <header className="intro">
+      <section className={tab === 'dashboard' ? 'workspace-content dashboard-workspace' : 'workspace-content'} aria-labelledby="section-title">
+        {'description' in current && <header className="intro">
           <h1 id="section-title" ref={sectionHeading} tabIndex={-1}>{current.label}</h1>
           <p>{current.description}</p>
-        </header>
+        </header>}
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="notice" role="status">{notice}</p>}
-        {tab === 'announcements' ? <AnnouncementsPanel invalidate={invalidate} />
+        {tab === 'dashboard' ? <DashboardPanel title={current.label} headingRef={sectionHeading} invalidate={invalidate} />
+          : tab === 'announcements' ? <AnnouncementsPanel invalidate={invalidate} />
           : tab === 'realtime' ? <RealtimeCapacityPanel invalidate={invalidate} /> : <div className="panel">
           <div className={tab === 'users' ? 'toolbar user-toolbar' : 'toolbar'}>
             {tab === 'reports' ? <div className="status-filters" role="group" aria-label="举报状态">
