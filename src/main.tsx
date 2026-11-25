@@ -15,6 +15,7 @@ import type { AuditFilterValues } from './AuditFilters'
 import { Modal } from './Modal'
 import { UserManagementDialog } from './UserManagement'
 import { DashboardPanel } from './Dashboard'
+import { AdminGuide } from './AdminGuide'
 import { ServerManagementPanel, serverAuditActions } from './ServerManagement'
 import './style.css'
 
@@ -33,6 +34,14 @@ type Row = UserRow | Report | Audit
 type Selection =
   | { type: 'reports'; item: Report }
   | { type: 'users'; item: UserRow | null }
+
+const isGuidePage = /^\/help\/?$/.test(window.location.pathname)
+if (isGuidePage) document.title = '运营说明 · TRPG Chat'
+
+function initialTab(): Tab {
+  const requested = new URLSearchParams(window.location.search).get('tab')
+  return tabs.find(({ id }) => id === requested)?.id ?? 'dashboard'
+}
 
 const chatUrl = import.meta.env.VITE_CHAT_URL || (import.meta.env.DEV ? 'http://localhost:5173' : '')
 const statusText: Record<ReportStatus, string> = { OPEN: '待处理', RESOLVED: '已处理', DISMISSED: '已驳回' }
@@ -168,7 +177,7 @@ function Console({ account, pending, error, logout, invalidate, updateAccount }:
   invalidate: (message?: string) => void
   updateAccount: (profile: Pick<Account, 'name' | 'email' | 'avatarUrl'>) => void
 }) {
-  const [tab, setTab] = useState<Tab>('dashboard')
+  const [tab, setTab] = useState(initialTab)
   const [query, setQuery] = useState('')
   const [draft, setDraft] = useState('')
   const [filter, setFilter] = useState<ReportStatus | ''>('OPEN')
@@ -192,7 +201,7 @@ function Console({ account, pending, error, logout, invalidate, updateAccount }:
   }
 
   useEffect(() => {
-    if (tab === 'dashboard' || tab === 'announcements' || tab === 'realtime' || tab === 'servers') return
+    if (isGuidePage || tab === 'dashboard' || tab === 'announcements' || tab === 'realtime' || tab === 'servers') return
     const controller = new AbortController()
     const params = new URLSearchParams({ page: String(page) })
     if (query && searchLabel) params.set('q', query)
@@ -273,11 +282,13 @@ function Console({ account, pending, error, logout, invalidate, updateAccount }:
       </div>
       <div className={navOpen ? 'sidebar-body open' : 'sidebar-body'} id="console-menu">
         <nav aria-label="运营模块">
-          {tabs.map(({ id, label, icon: Icon }) => (
-            <button key={id} aria-current={id === tab ? 'page' : undefined} onClick={() => switchTab(id)}>
+          {tabs.map(({ id, label, icon: Icon }) => isGuidePage
+            ? <a key={id} href={id === 'dashboard' ? '/' : `/?tab=${id}`}><Icon size={18} /> {label}</a>
+            : <button key={id} aria-current={id === tab ? 'page' : undefined} onClick={() => switchTab(id)}>
               <Icon size={18} /> {label}
             </button>
-          ))}
+          )}
+          <a href="/help/" aria-current={isGuidePage ? 'page' : undefined}><BookOpen size={18} /> 运营说明</a>
         </nav>
         <div className="sidebar-actions">
           <div className="operator"><span className="avatar" aria-hidden="true">{Array.from(account.name)[0] || '管'}</span><div><strong>{account.name}</strong><small>平台管理员</small></div></div>
@@ -287,7 +298,7 @@ function Console({ account, pending, error, logout, invalidate, updateAccount }:
       </div>
     </aside>
     <main className="workspace">
-      <section className={tab === 'dashboard' ? 'workspace-content dashboard-workspace' : 'workspace-content'} aria-labelledby="section-title">
+      {isGuidePage ? <AdminGuide invalidate={invalidate} /> : <section className={tab === 'dashboard' ? 'workspace-content dashboard-workspace' : 'workspace-content'} aria-labelledby="section-title">
         {'description' in current && <header className="intro">
           <h1 id="section-title" ref={sectionHeading} tabIndex={-1}>{current.label}</h1>
           <p>{current.description}</p>
@@ -376,7 +387,7 @@ function Console({ account, pending, error, logout, invalidate, updateAccount }:
             <button className="icon-button" aria-label="下一页" disabled={!list?.hasMore} onClick={() => turnPage(page + 1)}><ChevronRight size={18} /></button>
           </footer>
         </div>}
-      </section>
+      </section>}
     </main>
     {selected?.type === 'users' ? <UserManagementDialog target={selected.item} operator={account.id}
       close={() => setSelected(null)} invalidate={invalidate} saved={(message, id, profile) => {
