@@ -7,7 +7,7 @@ import {
   Users, X,
 } from 'lucide-react'
 import { api, ApiError, errorMessage } from './api'
-import type { Account, Audit, ContextMessage, Page, Report, ReportStatus, ServerRow, UserRow } from './api'
+import type { Account, Audit, ContextMessage, Page, Report, ReportStatus, UserRow } from './api'
 import { AnnouncementsPanel } from './Announcements'
 import { RealtimeCapacityPanel } from './RealtimeCapacity'
 import { AuditFilters } from './AuditFilters'
@@ -15,24 +15,24 @@ import type { AuditFilterValues } from './AuditFilters'
 import { Modal } from './Modal'
 import { UserManagementDialog } from './UserManagement'
 import { DashboardPanel } from './Dashboard'
+import { ServerManagementPanel, serverAuditActions } from './ServerManagement'
 import './style.css'
 
 const tabs = [
   { id: 'dashboard', label: '数据大屏', icon: LayoutDashboard },
   { id: 'reports', label: '举报处理', description: '查看举报内容和频道上下文，记录处理结论。', icon: Flag },
   { id: 'users', label: '用户管理', description: '创建账号、编辑资料、重置密码并管理会话和权限。', icon: Users },
-  { id: 'servers', label: '服务器管理', description: '查看社区及服主，停用或恢复服务器。', icon: Layers3 },
+  { id: 'servers', label: '服务器管理', description: '查找跑团服务器，查看成员和频道，处理服主移交及停用恢复。', icon: Layers3 },
   { id: 'announcements', label: '全服通知', description: '向所有跑团服务器的登录用户发布通知。', icon: Megaphone },
   { id: 'audit', label: '审计日志', description: '查看管理员登录、退出和运营操作记录。', icon: BookOpen },
   { id: 'realtime', label: '实时分片', description: '查看每个部署的连接余量、运行节点和分配的服务器数量。', icon: Radio },
 ] as const
 
 type Tab = (typeof tabs)[number]['id']
-type Row = UserRow | ServerRow | Report | Audit
+type Row = UserRow | Report | Audit
 type Selection =
   | { type: 'reports'; item: Report }
   | { type: 'users'; item: UserRow | null }
-  | { type: 'servers'; item: ServerRow }
 
 const chatUrl = import.meta.env.VITE_CHAT_URL || (import.meta.env.DEV ? 'http://localhost:5173' : '')
 const statusText: Record<ReportStatus, string> = { OPEN: '待处理', RESOLVED: '已处理', DISMISSED: '已驳回' }
@@ -41,7 +41,7 @@ const auditActions: Record<string, string> = {
   BAN_USER: '封禁用户', UNBAN_USER: '解封用户',
   CREATE_USER: '创建用户', UPDATE_USER_PROFILE: '编辑账号资料', RESET_USER_PASSWORD: '重置密码',
   GRANT_PLATFORM_ADMIN: '授予平台管理员', REVOKE_PLATFORM_ADMIN: '撤销平台管理员', REVOKE_USER_SESSIONS: '结束所有会话',
-  DISABLE_SERVER: '停用服务器', ENABLE_SERVER: '恢复服务器',
+  ...serverAuditActions,
   RESOLVED_REPORT: '处理举报', DISMISSED_REPORT: '驳回举报',
   PUBLISH_ANNOUNCEMENT: '发布全服通知', WITHDRAW_ANNOUNCEMENT: '撤回全服通知',
   ADMIN_LOGIN_SUCCEEDED: '管理员登录成功', ADMIN_LOGIN_FAILED: '管理员登录失败', ADMIN_LOGOUT: '管理员退出',
@@ -50,7 +50,6 @@ const auditActions: Record<string, string> = {
 const auditTargets: Record<string, string> = { USER: '用户', SERVER: '服务器', REPORT: '举报', ANNOUNCEMENT: '全服通知' }
 const searchLabels: Partial<Record<Tab, string>> = {
   users: '搜索 ID、昵称、邮箱或 QQ 号',
-  servers: '搜索服务器名称或服主',
 }
 
 function date(value: string, showSeconds = false) {
@@ -186,15 +185,14 @@ function Console({ account, pending, error, logout, invalidate, updateAccount }:
   const [notice, setNotice] = useState('')
   const current = tabs.find((entry) => entry.id === tab)!
   const searchLabel = searchLabels[tab]
-  const headers: Record<Exclude<Tab, 'dashboard' | 'announcements' | 'realtime'>, string[]> = {
+  const headers: Record<Exclude<Tab, 'dashboard' | 'announcements' | 'realtime' | 'servers'>, string[]> = {
     reports: ['举报内容', '来源', '状态', '提交时间', '操作'],
     users: ['账号', '角色', '状态', '注册时间', '操作'],
-    servers: ['服务器', '服主', '状态', '创建时间', '操作'],
     audit: ['关联账号', '操作', '对象', '原因', '时间'],
   }
 
   useEffect(() => {
-    if (tab === 'dashboard' || tab === 'announcements' || tab === 'realtime') return
+    if (tab === 'dashboard' || tab === 'announcements' || tab === 'realtime' || tab === 'servers') return
     const controller = new AbortController()
     const params = new URLSearchParams({ page: String(page) })
     if (query && searchLabel) params.set('q', query)
@@ -298,7 +296,9 @@ function Console({ account, pending, error, logout, invalidate, updateAccount }:
         {notice && <p className="notice" role="status">{notice}</p>}
         {tab === 'dashboard' ? <DashboardPanel title={current.label} headingRef={sectionHeading} invalidate={invalidate} />
           : tab === 'announcements' ? <AnnouncementsPanel invalidate={invalidate} />
-          : tab === 'realtime' ? <RealtimeCapacityPanel invalidate={invalidate} /> : <div className="panel">
+          : tab === 'realtime' ? <RealtimeCapacityPanel invalidate={invalidate} />
+          : tab === 'servers' ? <ServerManagementPanel invalidate={invalidate} focusHeading={() => sectionHeading.current?.focus()} />
+          : <div className="panel">
           <div className={tab === 'users' ? 'toolbar user-toolbar' : 'toolbar'}>
             {tab === 'reports' ? <div className="status-filters" role="group" aria-label="举报状态">
               {(['OPEN', 'RESOLVED', 'DISMISSED', ''] as const).map(value => <button key={value} type="button"
@@ -352,12 +352,6 @@ function Console({ account, pending, error, logout, invalidate, updateAccount }:
                     <td><Badge tone={item.banned ? 'restricted' : 'positive'}>{item.banned ? '已封禁' : '正常'}</Badge></td>
                     <td data-label="注册时间"><time dateTime={item.createdAt}>{date(item.createdAt)}</time></td>
                     <td><button className="text-button" aria-label={`管理账号 ${item.name} #${item.id}`} onClick={() => setSelected({ type: 'users', item })}>管理 <ChevronRight size={16} /></button></td>
-                  </> : 'ownerName' in item ? <>
-                    <td><strong>{item.name}</strong></td>
-                    <td data-label="服主">{item.ownerName}</td>
-                    <td><Badge tone={item.disabled ? 'restricted' : 'positive'}>{item.disabled ? '已停用' : '运行中'}</Badge></td>
-                    <td data-label="创建时间"><time dateTime={item.createdAt}>{date(item.createdAt)}</time></td>
-                    <td><button className="text-button" onClick={() => setSelected({ type: 'servers', item })}>{item.disabled ? '恢复' : '停用'} <ChevronRight size={16} /></button></td>
                   </> : <>
                     <td>
                       <strong>{item.actorName}</strong>
@@ -406,17 +400,12 @@ function ActionDialog({ selection, close, saved, invalidate }: {
   const [error, setError] = useState('')
   const [context, setContext] = useState<ContextMessage[] | null>(null)
   const [contextError, setContextError] = useState('')
-  const report = selection.type === 'reports' ? selection.item : null
-  const reportId = report?.id
-  const canEdit = !report || report.status === 'OPEN'
-  const title = selection.type === 'reports' ? '举报详情'
-    : (selection.item.disabled ? '恢复服务器' : '停用服务器')
-
-  const confirmLabel = report ? (decision === 'RESOLVED' ? '标记为已处理' : '驳回举报') : title
-  const impact = selection.type === 'servers' && !selection.item.disabled ? '停用后，成员将无法访问此服务器。' : ''
+  const report = selection.item
+  const reportId = report.id
+  const canEdit = report.status === 'OPEN'
+  const confirmLabel = decision === 'RESOLVED' ? '标记为已处理' : '驳回举报'
 
   useEffect(() => {
-    if (reportId === undefined) return
     const controller = new AbortController()
     api<ContextMessage[]>(`/admin/reports/${reportId}/context`, { signal: controller.signal })
       .then(next => { if (!controller.signal.aborted) setContext(next) })
@@ -431,14 +420,12 @@ function ActionDialog({ selection, close, saved, invalidate }: {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!canEdit || pending || !reason.trim()) return
-    const detail = selection.type === 'reports' ? { status: decision }
-      : { disabled: !selection.item.disabled }
     setPending(true)
     setError('')
     try {
-      await api(`/admin/${selection.type}/${selection.item.id}`, {
+      await api(`/admin/reports/${report.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ ...detail, reason: reason.trim() }),
+        body: JSON.stringify({ status: decision, reason: reason.trim() }),
       })
       saved()
     } catch (cause) {
@@ -449,40 +436,34 @@ function ActionDialog({ selection, close, saved, invalidate }: {
     }
   }
 
-  return <Modal title={title} close={close} pending={pending}>
+  return <Modal title="举报详情" close={close} pending={pending}>
     <form className="dialog-form" onSubmit={submit}>
       <div className="dialog-body">
-        {report ? <>
-          <div className="report-meta">
-            <Badge tone={report.status === 'OPEN' ? 'pending' : 'neutral'}>{statusText[report.status]}</Badge>
-            <span>{report.serverName} / #{report.channelName}</span>
-          </div>
-          <dl className="report-details">
-            <dt>提交时间</dt><dd><time dateTime={report.createdAt}>{date(report.createdAt)}</time></dd>
-            <dt>举报人</dt><dd>{report.reporterName}</dd>
-            <dt>被举报人</dt><dd>{report.authorName}</dd>
-            <dt>举报理由</dt><dd>{report.reason}</dd>
-            <dt>被举报消息</dt><dd>{report.body || '（消息已删除）'}</dd>
-            {report.resolution && <><dt>处理原因</dt><dd>{report.resolution}</dd></>}
-          </dl>
-          <details className="context" open>
-            <summary>频道上下文</summary>
-            {contextError ? <p className="error" role="alert">{contextError}</p> : !context
-              ? <p role="status">正在加载上下文…</p> : !context.length
-                ? <p>暂无上下文消息</p> : context.map((message) => <article key={message.id} className={String(message.id) === String(report.messageId) ? 'reported-message' : undefined}>
-                  <div><strong>{message.authorName}</strong> {String(message.id) === String(report.messageId) && <span className="message-marker">被举报消息</span>} <time dateTime={message.createdAt}>{date(message.createdAt)}</time></div>
-                  <p>{message.deleted ? '（消息已删除）' : message.body}</p>
-                </article>)}
-          </details>
-        </> : selection.type !== 'reports' && <div className="target">
-          <span>目标服务器 #{selection.item.id}</span><strong>{selection.item.name}</strong>
-          <small>服主 · {selection.item.ownerName}</small>
-          {impact && <p className="impact"><CircleAlert size={15} />{impact}</p>}
-        </div>}
+        <div className="report-meta">
+          <Badge tone={report.status === 'OPEN' ? 'pending' : 'neutral'}>{statusText[report.status]}</Badge>
+          <span>{report.serverName} / #{report.channelName}</span>
+        </div>
+        <dl className="report-details">
+          <dt>提交时间</dt><dd><time dateTime={report.createdAt}>{date(report.createdAt)}</time></dd>
+          <dt>举报人</dt><dd>{report.reporterName}</dd>
+          <dt>被举报人</dt><dd>{report.authorName}</dd>
+          <dt>举报理由</dt><dd>{report.reason}</dd>
+          <dt>被举报消息</dt><dd>{report.body || '（消息已删除）'}</dd>
+          {report.resolution && <><dt>处理原因</dt><dd>{report.resolution}</dd></>}
+        </dl>
+        <details className="context" open>
+          <summary>频道上下文</summary>
+          {contextError ? <p className="error" role="alert">{contextError}</p> : !context
+            ? <p role="status">正在加载上下文…</p> : !context.length
+              ? <p>暂无上下文消息</p> : context.map((message) => <article key={message.id} className={String(message.id) === String(report.messageId) ? 'reported-message' : undefined}>
+                <div><strong>{message.authorName}</strong> {String(message.id) === String(report.messageId) && <span className="message-marker">被举报消息</span>} <time dateTime={message.createdAt}>{date(message.createdAt)}</time></div>
+                <p>{message.deleted ? '（消息已删除）' : message.body}</p>
+              </article>)}
+        </details>
         {canEdit && <>
-          {report && <label>结论<select value={decision} onChange={(event) => setDecision(event.target.value as typeof decision)}>
+          <label>结论<select value={decision} onChange={(event) => setDecision(event.target.value as typeof decision)}>
             <option value="RESOLVED">标记为已处理</option><option value="DISMISSED">驳回举报</option>
-          </select></label>}
+          </select></label>
           <label>处理原因<textarea rows={3} maxLength={500} required value={reason} onChange={(event) => setReason(event.target.value)} /></label>
         </>}
         {error && <p className="error" role="alert">{error}</p>}
