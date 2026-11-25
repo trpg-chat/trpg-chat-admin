@@ -73,11 +73,12 @@ function App() {
 
   useEffect(() => {
     const controller = new AbortController()
-    api<Account>('/auth/me', { signal: controller.signal })
+    const timeout = AbortSignal.timeout(5_000)
+    api<Account>('/auth/me', { signal: AbortSignal.any([controller.signal, timeout]) })
       .then(setAccount)
       .catch((cause) => {
         if (!controller.signal.aborted && !(cause instanceof ApiError && cause.status === 401)) {
-          setError(errorMessage(cause))
+          setError(timeout.aborted ? '检查登录状态超时，请刷新页面或重新登录。' : errorMessage(cause))
         }
       })
       .finally(() => { if (!controller.signal.aborted) setReady(true) })
