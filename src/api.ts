@@ -9,8 +9,15 @@ export type Account = {
 }
 
 export type UserRow = Pick<Account, 'id' | 'email' | 'name' | 'platformAdmin'> & {
+  qqNumber: string | null
+  avatarUrl: string | null
   banned: boolean
   createdAt: string
+}
+
+export type UserDetails = UserRow & {
+  activeSessions: number
+  bootstrapAdmin: boolean
 }
 
 export type ServerRow = {
