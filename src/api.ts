@@ -9,17 +9,46 @@ export type Account = {
 }
 
 export type UserRow = Pick<Account, 'id' | 'email' | 'name' | 'platformAdmin'> & {
+  qqNumber: string | null
+  avatarUrl: string | null
   banned: boolean
   createdAt: string
+}
+
+export type UserDetails = UserRow & {
+  activeSessions: number
+  bootstrapAdmin: boolean
 }
 
 export type ServerRow = {
   id: Id
   name: string
+  ownerId: Id
   ownerName: string
   disabled: boolean
   createdAt: string
+  memberCount: number
+  channelCount: number
 }
+
+export type ServerDetails = ServerRow & { realtimePool: string }
+
+export type ServerMember = {
+  id: Id
+  name: string
+  role: 'OWNER' | 'ADMIN' | 'MEMBER'
+  banned: boolean
+}
+
+export type ServerChannel = {
+  id: Id
+  name: string
+  categoryName: string | null
+  privateChannel: boolean
+  archived: boolean
+}
+
+export type ServerAudit = Pick<Audit, 'id' | 'action' | 'actorName' | 'reason' | 'createdAt'>
 
 export type ReportStatus = 'OPEN' | 'RESOLVED' | 'DISMISSED'
 
