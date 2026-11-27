@@ -95,7 +95,7 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
+async function request(path: string, options: RequestInit) {
   const headers = new Headers(options.headers)
   if (options.body) headers.set('Content-Type', 'application/json')
 
@@ -105,10 +105,23 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     throw new ApiError(response.status, body?.message || `请求失败（${response.status}）`)
   }
 
+  return response
+}
+
+export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const response = await request(path, options)
   if (response.status === 204 || !response.headers.get('Content-Type')?.includes('application/json')) {
     return undefined as T
   }
   return response.json()
+}
+
+export async function exportFeedback() {
+  const response = await request('/admin/feedback/export', {})
+  if (!response.headers.get('Content-Type')?.startsWith('text/csv')) {
+    throw new Error('服务器未返回 CSV 文件，请稍后重试。')
+  }
+  return response.blob()
 }
 
 export function errorMessage(error: unknown) {

@@ -4,11 +4,12 @@ import { createRoot } from 'react-dom/client'
 import {
   ArrowLeft, ArrowRight, ArrowUpRight, BookOpen,
   ChevronLeft, ChevronRight, CircleAlert, Flag, Layers3, LayoutDashboard, LogOut, Megaphone, Plus, Radio, RefreshCw, Search, Menu,
-  Users, X,
+  MessageSquare, Users, X,
 } from 'lucide-react'
 import { api, ApiError, errorMessage } from './api'
 import type { Account, Audit, ContextMessage, Page, Report, ReportStatus, UserRow } from './api'
 import { AnnouncementsPanel } from './Announcements'
+import { FeedbackPanel } from './Feedback'
 import { RealtimeCapacityPanel } from './RealtimeCapacity'
 import { AuditFilters } from './AuditFilters'
 import type { AuditFilterValues } from './AuditFilters'
@@ -22,6 +23,7 @@ import './style.css'
 const tabs = [
   { id: 'dashboard', label: '数据大屏', icon: LayoutDashboard },
   { id: 'reports', label: '举报处理', description: '查看举报内容和频道上下文，记录处理结论。', icon: Flag },
+  { id: 'feedback', label: '用户反馈', description: '下载用户在聊天端提交的全部反馈。', icon: MessageSquare },
   { id: 'users', label: '用户管理', description: '创建账号、编辑资料、重置密码并管理会话和权限。', icon: Users },
   { id: 'servers', label: '服务器管理', description: '查找跑团服务器，查看成员和频道，处理服主移交及停用恢复。', icon: Layers3 },
   { id: 'announcements', label: '全服通知', description: '向所有跑团服务器的登录用户发布通知。', icon: Megaphone },
@@ -194,14 +196,14 @@ function Console({ account, pending, error, logout, invalidate, updateAccount }:
   const [notice, setNotice] = useState('')
   const current = tabs.find((entry) => entry.id === tab)!
   const searchLabel = searchLabels[tab]
-  const headers: Record<Exclude<Tab, 'dashboard' | 'announcements' | 'realtime' | 'servers'>, string[]> = {
+  const headers: Record<Exclude<Tab, 'dashboard' | 'announcements' | 'feedback' | 'realtime' | 'servers'>, string[]> = {
     reports: ['举报内容', '来源', '状态', '提交时间', '操作'],
     users: ['账号', '角色', '状态', '注册时间', '操作'],
     audit: ['关联账号', '操作', '对象', '原因', '时间'],
   }
 
   useEffect(() => {
-    if (isGuidePage || tab === 'dashboard' || tab === 'announcements' || tab === 'realtime' || tab === 'servers') return
+    if (isGuidePage || tab === 'dashboard' || tab === 'announcements' || tab === 'feedback' || tab === 'realtime' || tab === 'servers') return
     const controller = new AbortController()
     const params = new URLSearchParams({ page: String(page) })
     if (query && searchLabel) params.set('q', query)
@@ -307,6 +309,7 @@ function Console({ account, pending, error, logout, invalidate, updateAccount }:
         {notice && <p className="notice" role="status">{notice}</p>}
         {tab === 'dashboard' ? <DashboardPanel title={current.label} headingRef={sectionHeading} invalidate={invalidate} />
           : tab === 'announcements' ? <AnnouncementsPanel invalidate={invalidate} />
+          : tab === 'feedback' ? <FeedbackPanel invalidate={invalidate} />
           : tab === 'realtime' ? <RealtimeCapacityPanel invalidate={invalidate} />
           : tab === 'servers' ? <ServerManagementPanel invalidate={invalidate} focusHeading={() => sectionHeading.current?.focus()} />
           : <div className="panel">
