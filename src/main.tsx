@@ -23,7 +23,7 @@ import './style.css'
 const tabs = [
   { id: 'dashboard', label: '数据大屏', icon: LayoutDashboard },
   { id: 'reports', label: '举报处理', description: '查看举报内容和频道上下文，记录处理结论。', icon: Flag },
-  { id: 'feedback', label: '用户反馈', description: '下载用户在聊天端提交的全部反馈。', icon: MessageSquare },
+  { id: 'feedback', label: '用户反馈', description: '查看聊天端提交的问题和建议，或导出全部反馈。', icon: MessageSquare },
   { id: 'users', label: '用户管理', description: '创建账号、编辑资料、重置密码并管理会话和权限。', icon: Users },
   { id: 'servers', label: '服务器管理', description: '查找跑团服务器，查看成员和频道，处理服主移交及停用恢复。', icon: Layers3 },
   { id: 'announcements', label: '全服通知', description: '向所有跑团服务器的登录用户发布通知。', icon: Megaphone },

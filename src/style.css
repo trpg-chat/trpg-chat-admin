@@ -205,6 +205,13 @@ body:has(dialog[open]) { overflow: hidden; }
 .announcement-heading strong, .announcement-meta small, .announcement-preview h3 { overflow-wrap: anywhere; }
 .announcement-meta { align-items: center; }
 .announcement-meta > div { display: flex; gap: 4px 14px; flex-wrap: wrap; color: var(--muted); }
+.feedback-list { list-style: none; margin: 0; padding: 0; }
+.feedback-list li { display: grid; gap: 8px; padding: 16px 20px; border-top: 1px solid var(--line); }
+.feedback-heading { display: flex; align-items: baseline; gap: 9px; }
+.feedback-heading .badge { flex: none; }
+.feedback-heading h3, .feedback-meta span { overflow-wrap: anywhere; }
+.feedback-description { max-width: 82ch; white-space: pre-wrap; overflow-wrap: anywhere; }
+.feedback-meta { display: flex; flex-wrap: wrap; gap: 2px 16px; color: var(--muted); font-size: .85rem; }
 .announcement-preview p { margin-top: 8px; }
 
 @media (max-width: 1020px) {
@@ -263,7 +270,7 @@ body:has(dialog[open]) { overflow: hidden; }
   .audit-table td[data-label] small { grid-column: 2; margin: 0; }
   .ledger .empty { min-height: 120px; }
   .pagination { padding: 9px 12px; }
-  .announcement-history li { padding: 14px 12px; }
+  .announcement-history li, .feedback-list li { padding: 14px 12px; }
   .announcement-meta > div { display: grid; }
   .dialog-header, .dialog-body, .dialog-footer { padding-inline: 14px; }
   .dialog-footer { padding-block: 10px max(10px, env(safe-area-inset-bottom)); }
@@ -298,8 +305,8 @@ dialog:has(.server-target) { width: min(690px, calc(100% - 24px)); }
 .server-records small { display: block; color: var(--muted); }
 .server-records button[aria-pressed=true] { background: var(--tint); color: var(--brick); }
 .server-audit-reason { white-space: pre-wrap; }
-.server-request-error { display: grid; justify-items: start; gap: 8px; padding: 12px 20px; }
-.dialog-body .server-request-error, .dialog-body .pagination { padding-inline: 0; }
+.request-error { display: grid; justify-items: start; gap: 8px; padding: 12px 20px; }
+.dialog-body .request-error, .dialog-body .pagination { padding-inline: 0; }
 
 @media (max-width: 730px) {
   .server-toolbar { flex-direction: column; align-items: stretch; }
