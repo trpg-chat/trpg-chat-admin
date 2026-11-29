@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { CircleAlert } from 'lucide-react'
 import { api, ApiError, errorMessage } from './api'
-import type { Account, Id, UserDetails, UserRow } from './api'
+import type { Account, Id, LoginRecord, Page, UserDetails, UserRow } from './api'
+import { Pagination, RequestError, useAdminRequest } from './AdminList'
 import { Modal } from './Modal'
 
 type Operation = 'profile' | 'password' | 'role' | 'ban' | 'revoke' | 'create'
@@ -88,6 +89,29 @@ function PasswordFields({ pending }: { pending: boolean }) {
   </>
 }
 
+const loginTimeFormat = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: 'Asia/Shanghai', dateStyle: 'medium', timeStyle: 'medium', hour12: false,
+})
+
+function LoginHistory({ path, invalidate }: { path: string; invalidate: () => void }) {
+  const [page, setPage] = useState(0)
+  const { data, error, reload } = useAdminRequest<Page<LoginRecord>>(`${path}/login-history?page=${page}`, invalidate)
+  const timeLabel = '登录时间（北京时间）'
+  return <>
+    {error ? <RequestError error={error} retry={reload} />
+      : !data ? <p role="status">正在加载登录记录…</p>
+      : !data.items.length ? <p role="status">暂无登录记录。</p>
+      : <table className="ledger" aria-label="登录记录">
+        <thead><tr><th scope="col">{timeLabel}</th><th scope="col">来源 IP</th></tr></thead>
+        <tbody>{data.items.map(record => <tr key={record.id}>
+          <td data-label={timeLabel}><time dateTime={record.loggedInAt}>{loginTimeFormat.format(new Date(record.loggedInAt))}</time></td>
+          <td data-label="来源 IP"><code>{record.sourceIp}</code></td>
+        </tr>)}</tbody>
+      </table>}
+    {(page > 0 || data?.hasMore) && <Pagination page={page} loaded={Boolean(data || error)} hasMore={data?.hasMore} change={setPage} />}
+  </>
+}
+
 export function UserManagementDialog({ target, operator, close, saved, invalidate }: {
   target: UserRow | null
   operator: Id
@@ -96,6 +120,7 @@ export function UserManagementDialog({ target, operator, close, saved, invalidat
   invalidate: (message?: string) => void
 }) {
   const [user, setUser] = useState<UserDetails | null>(null)
+  const [showHistory, setShowHistory] = useState(false)
   const [operation, setOperation] = useState<Operation | null>(target ? null : 'create')
   const [pending, setPending] = useState(false)
   const [revision, setRevision] = useState(0)
@@ -203,25 +228,31 @@ export function UserManagementDialog({ target, operator, close, saved, invalidat
         </div>}
         {loadError ? <p className="error" role="alert">{loadError}</p>
           : !user ? <p role="status">正在加载账号详情…</p> : <>
-            <dl className="report-details">
-              <dt>邮箱</dt><dd>{user.email || '未设置'}</dd>
-              <dt>QQ 号</dt><dd>{user.qqNumber || '未设置'}</dd>
-              <dt>登录方式</dt><dd>{user.email ? '邮箱' : 'QQ 号'}</dd>
-              <dt>头像链接</dt><dd>{user.avatarUrl || '未设置'}</dd>
-              <dt>注册时间</dt>
-              <dd><time dateTime={user.createdAt}>{new Date(user.createdAt).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })}</time></dd>
-              <dt>有效会话</dt><dd>{user.activeSessions}</dd>
-            </dl>
-            <div className="user-operations" role="group" aria-label="账号操作">
-              <button type="button" className="secondary" onClick={() => choose('profile')}>{titles.profile}</button>
-              {canManageCredentials && <button type="button" className="secondary" onClick={() => choose('password')}>{titles.password}</button>}
-              {canManageCredentials && <button type="button" className="secondary" onClick={() => choose('revoke')}>{titles.revoke}</button>}
-              {canChangeRole && <button type="button" className="secondary" onClick={() => choose('role')}>{roleAction}</button>}
-              {!user.platformAdmin && <button type="button" className="secondary" onClick={() => choose('ban')}>{banAction}</button>}
+            <div className="status-filters server-detail-tabs" role="group" aria-label="账号详情栏目">
+              <button type="button" aria-pressed={!showHistory} onClick={() => setShowHistory(false)}>账号资料</button>
+              <button type="button" aria-pressed={showHistory} onClick={() => setShowHistory(true)}>登录记录</button>
             </div>
-            {user.bootstrapAdmin ? <p className="user-help">初始管理员的邮箱和平台角色受保护。密码和会话由该管理员本人管理。</p>
-              : user.platformAdmin ? <p className="user-help">{self ? '撤销当前账号的管理员权限需要由其他管理员操作。' : '封禁平台管理员前须先撤销其平台权限。'}</p>
-                : !user.email || user.banned ? <p className="user-help">授予平台管理员权限前，账号须已设置邮箱且处于正常状态。</p> : null}
+            {showHistory ? <LoginHistory path={path} invalidate={invalidate} /> : <>
+              <dl className="report-details">
+                <dt>邮箱</dt><dd>{user.email || '未设置'}</dd>
+                <dt>QQ 号</dt><dd>{user.qqNumber || '未设置'}</dd>
+                <dt>登录方式</dt><dd>{user.email ? '邮箱' : 'QQ 号'}</dd>
+                <dt>头像链接</dt><dd>{user.avatarUrl || '未设置'}</dd>
+                <dt>注册时间</dt>
+                <dd><time dateTime={user.createdAt}>{new Date(user.createdAt).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })}</time></dd>
+                <dt>有效会话</dt><dd>{user.activeSessions}</dd>
+              </dl>
+              <div className="user-operations" role="group" aria-label="账号操作">
+                <button type="button" className="secondary" onClick={() => choose('profile')}>{titles.profile}</button>
+                {canManageCredentials && <button type="button" className="secondary" onClick={() => choose('password')}>{titles.password}</button>}
+                {canManageCredentials && <button type="button" className="secondary" onClick={() => choose('revoke')}>{titles.revoke}</button>}
+                {canChangeRole && <button type="button" className="secondary" onClick={() => choose('role')}>{roleAction}</button>}
+                {!user.platformAdmin && <button type="button" className="secondary" onClick={() => choose('ban')}>{banAction}</button>}
+              </div>
+              {user.bootstrapAdmin ? <p className="user-help">初始管理员的邮箱和平台角色受保护。密码和会话由该管理员本人管理。</p>
+                : user.platformAdmin ? <p className="user-help">{self ? '撤销当前账号的管理员权限需要由其他管理员操作。' : '封禁平台管理员前须先撤销其平台权限。'}</p>
+                  : !user.email || user.banned ? <p className="user-help">授予平台管理员权限前，账号须已设置邮箱且处于正常状态。</p> : null}
+            </>}
           </>}
       </div>
       <footer className="dialog-footer">

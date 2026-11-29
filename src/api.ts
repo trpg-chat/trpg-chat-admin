@@ -20,6 +20,8 @@ export type UserDetails = UserRow & {
   bootstrapAdmin: boolean
 }
 
+export type LoginRecord = { id: Id; loggedInAt: string; sourceIp: string }
+
 export type ServerRow = {
   id: Id
   name: string
