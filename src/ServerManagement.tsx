@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { ChevronLeft, ChevronRight, CircleAlert, Layers3, RefreshCw, Search } from 'lucide-react'
+import { ChevronRight, CircleAlert, Layers3, RefreshCw, Search } from 'lucide-react'
 import { api, ApiError, errorMessage } from './api'
 import type { Page, ServerAudit, ServerChannel, ServerDetails, ServerMember, ServerRow } from './api'
+import { AdminDate, Pagination, RequestError, useAdminRequest } from './AdminList'
 import { Modal } from './Modal'
 
 export const serverAuditActions: Record<string, string> = {
@@ -26,56 +27,8 @@ const operations = {
 
 type Invalidate = () => void
 type ServerPage = Page<ServerRow> & { total: number }
-type RequestResult<T> = { path: string; revision: number; data?: T; error?: string }
-
-function useServerRequest<T>(path: string, invalidate: Invalidate) {
-  const [result, setResult] = useState<RequestResult<T>>()
-  const [revision, setRevision] = useState(0)
-
-  useEffect(() => {
-    const controller = new AbortController()
-    api<T>(path, { signal: controller.signal })
-      .then(data => {
-        if (!controller.signal.aborted) setResult({ path, revision, data })
-      })
-      .catch(cause => {
-        if (controller.signal.aborted) return
-        if (cause instanceof ApiError && cause.status === 401) invalidate()
-        else setResult({ path, revision, error: errorMessage(cause) })
-      })
-    return () => controller.abort()
-  }, [path, revision, invalidate])
-
-  const current = result?.path === path && result.revision === revision ? result : undefined
-  return { data: current?.data, error: current?.error, reload: () => setRevision(value => value + 1) }
-}
-
-const dayFormat = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' })
-const timeFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'medium', hour12: false })
-function ServerDate({ value, withTime = false }: { value: string; withTime?: boolean }) {
-  const date = new Date(value)
-  return <time dateTime={value}>{Number.isNaN(date.getTime()) ? value : (withTime ? timeFormat : dayFormat).format(date)}</time>
-}
-
 function ServerStatus({ disabled }: { disabled: boolean }) {
   return <span className={`badge ${disabled ? 'restricted' : 'positive'}`}>{disabled ? '已停用' : '运营中'}</span>
-}
-
-function Pagination({ page, label, loaded, hasMore, change }: {
-  page: number; label?: string; loaded: boolean; hasMore?: boolean; change: (page: number) => void
-}) {
-  return <footer className="pagination">
-    <span>{label && `${label} · `}第 {page + 1} 页</span>
-    <button type="button" className="icon-button" aria-label="上一页" disabled={!page || !loaded} onClick={() => change(page - 1)}><ChevronLeft size={18} /></button>
-    <button type="button" className="icon-button" aria-label="下一页" disabled={!hasMore} onClick={() => change(page + 1)}><ChevronRight size={18} /></button>
-  </footer>
-}
-
-function RequestError({ error, retry }: { error: string; retry: () => void }) {
-  return <div className="server-request-error">
-    <p className="error" role="alert">{error}</p>
-    <button type="button" className="secondary" onClick={retry}>重试</button>
-  </div>
 }
 
 export function ServerManagementPanel({ invalidate, focusHeading }: { invalidate: Invalidate; focusHeading: () => void }) {
@@ -87,7 +40,7 @@ export function ServerManagementPanel({ invalidate, focusHeading }: { invalidate
   const [selected, setSelected] = useState<ServerRow | null>(null)
   const [notice, setNotice] = useState('')
   const params = new URLSearchParams({ q: query, status, sort, page: String(page) })
-  const { data, error, reload } = useServerRequest<ServerPage>(`/admin/servers?${params}`, invalidate)
+  const { data, error, reload } = useAdminRequest<ServerPage>(`/admin/servers?${params}`, invalidate)
 
   useEffect(() => {
     if (data && page > 0 && !data.items.length) setPage(page - 1)
@@ -137,7 +90,7 @@ export function ServerManagementPanel({ invalidate, focusHeading }: { invalidate
             <td><strong>{server.name}</strong><small>#{server.id}</small></td>
             <td data-label="服主">{server.ownerName}<small>#{server.ownerId}</small></td>
             <td data-label="成员 / 频道"><span className="server-count">{server.memberCount} / {server.channelCount}</span></td>
-            <td data-label="创建时间"><ServerDate value={server.createdAt} /></td>
+            <td data-label="创建时间"><AdminDate value={server.createdAt} /></td>
             <td><ServerStatus disabled={server.disabled} /></td>
             <td><button className="text-button" aria-label={`查看服务器 ${server.name} #${server.id} 的详情`}
               onClick={() => { setSelected(server); setNotice('') }}>查看详情 <ChevronRight size={16} /></button></td>
@@ -158,7 +111,7 @@ function MemberDirectory({ path, invalidate, chosen, choose }: {
   const [draft, setDraft] = useState('')
   const { query, page } = search
   const params = new URLSearchParams({ q: query, page: String(page) })
-  const { data, error, reload } = useServerRequest<Page<ServerMember>>(`${path}/members?${params}`, invalidate)
+  const { data, error, reload } = useAdminRequest<Page<ServerMember>>(`${path}/members?${params}`, invalidate)
 
   useEffect(() => {
     const next = draft.trim()
@@ -195,7 +148,7 @@ function MemberDirectory({ path, invalidate, chosen, choose }: {
 
 function ServerRecords({ path, kind, invalidate }: { path: string; kind: 'channels' | 'audit'; invalidate: Invalidate }) {
   const [page, setPage] = useState(0)
-  const { data, error, reload } = useServerRequest<Page<ServerChannel | ServerAudit>>(`${path}/${kind}?page=${page}`, invalidate)
+  const { data, error, reload } = useAdminRequest<Page<ServerChannel | ServerAudit>>(`${path}/${kind}?page=${page}`, invalidate)
   const label = kind === 'channels' ? '频道' : '操作记录'
   return <>
     {error ? <RequestError error={error} retry={reload} />
@@ -207,7 +160,7 @@ function ServerRecords({ path, kind, invalidate }: { path: string; kind: 'channe
             <small>{record.categoryName || '未分类'} · {record.privateChannel ? '私密' : '公开'} · {record.archived ? '已归档' : '活跃'}</small>
           </div> : <div>
             <strong>{serverAuditActions[record.action] || record.action}</strong>
-            <small>{record.actorName} · <ServerDate value={record.createdAt} withTime /></small>
+            <small>{record.actorName} · <AdminDate value={record.createdAt} withTime /></small>
             <p className="server-audit-reason">{record.reason}</p>
           </div>}
         </li>)}
@@ -220,7 +173,7 @@ function ServerManagementDialog({ target, close, saved, invalidate }: {
   target: ServerRow; close: () => void; saved: (message: string) => void; invalidate: Invalidate
 }) {
   const path = `/admin/servers/${target.id}`
-  const { data, error, reload } = useServerRequest<ServerDetails>(path, invalidate)
+  const { data, error, reload } = useAdminRequest<ServerDetails>(path, invalidate)
   const [tab, setTab] = useState<DetailTab>('overview')
   const [operation, setOperation] = useState<Operation | null>(null)
   const [member, setMember] = useState<ServerMember | null>(null)
@@ -302,7 +255,7 @@ function ServerManagementDialog({ target, close, saved, invalidate }: {
             {tab === 'overview' ? <>
               <dl className="server-facts">
                 <div><dt>服主</dt><dd>{data.ownerName} <small>#{data.ownerId}</small></dd></div>
-                <div><dt>创建时间</dt><dd><ServerDate value={data.createdAt} /></dd></div>
+                <div><dt>创建时间</dt><dd><AdminDate value={data.createdAt} /></dd></div>
                 <div><dt>实时分片</dt><dd>{data.realtimePool}</dd></div>
               </dl>
               <div className="user-operations">
