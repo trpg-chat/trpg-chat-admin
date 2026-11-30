@@ -4,14 +4,30 @@ import { api, ApiError, errorMessage } from './api'
 import './dashboard.css'
 
 type Period = 7 | 30
-type Day = { date: string; speakers: number; messages: number }
+type Day = {
+  date: string
+  speakers: number
+  messages: number
+  newAccounts?: number
+  newServers?: number
+  newCampaigns?: number
+}
 type Dashboard = {
   asOf: string
   timezone: 'Asia/Shanghai'
-  today: Day & { newAccounts: number; activeServers: number }
+  today: Pick<Day, 'date' | 'speakers' | 'messages'> & { newAccounts: number; activeServers: number }
   totals: { accounts: number; runningCampaigns: number; openReports: number }
   series: Day[]
 }
+type TrendMetric = Exclude<keyof Day, 'date'>
+
+const trends = [
+  { metric: 'speakers', label: '发言用户', unit: '人' },
+  { metric: 'messages', label: '发送消息', unit: '条' },
+  { metric: 'newAccounts', label: '新注册用户', unit: '人' },
+  { metric: 'newServers', label: '新增服务器', unit: '个' },
+  { metric: 'newCampaigns', label: '新增跑团', unit: '场' },
+] as const
 
 const numbers = new Intl.NumberFormat('zh-CN')
 const compactNumbers = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 1 })
@@ -28,7 +44,7 @@ function shortDate(date: string) {
 function LineChart({ label, unit, metric, series, selected, select }: {
   label: string
   unit: string
-  metric: 'speakers' | 'messages'
+  metric: TrendMetric
   series: Day[]
   selected: Day
   select: (date: string) => void
@@ -46,7 +62,8 @@ function LineChart({ label, unit, metric, series, selected, select }: {
 
   const height = 154
   const divisions = 4
-  const maximum = Math.max(divisions, ...series.map(day => day[metric]))
+  const values = series.map(day => day[metric] ?? 0)
+  const maximum = Math.max(divisions, ...values)
   const magnitude = 10 ** Math.floor(Math.log10(maximum / divisions))
   const step = Math.ceil(maximum / (magnitude * divisions)) * magnitude
   const ceiling = step * divisions
@@ -87,8 +104,8 @@ function LineChart({ label, unit, metric, series, selected, select }: {
         </text>)}
         <line className="dashboard-chart-guide" x1={x(selectedIndex)} x2={x(selectedIndex)} y1={top} y2={bottom} />
         <polyline className="dashboard-chart-line"
-          points={series.map((day, index) => `${x(index)},${y(day[metric])}`).join(' ')} />
-        <circle className="dashboard-chart-marker" cx={x(selectedIndex)} cy={y(selected[metric])} r={4.5} />
+          points={values.map((value, index) => `${x(index)},${y(value)}`).join(' ')} />
+        <circle className="dashboard-chart-marker" cx={x(selectedIndex)} cy={y(values[selectedIndex])} r={4.5} />
       </>}
     </svg>
   </figure>
@@ -143,6 +160,7 @@ export function DashboardPanel({ title, headingRef, invalidate }: {
   const first = series[0]
   const last = series.at(-1)
   const selected = series.find(day => day.date === selectedDate) ?? last
+  const availableTrends = trends.filter(({ metric }) => series.every(day => typeof day[metric] === 'number'))
   const metrics = data ? [
     { label: '今日发言用户', count: data.today.speakers, unit: '人', detail: '按发言账号去重' },
     { label: '今日发送消息', count: data.today.messages, unit: '条', detail: '含掷骰和侧聊消息' },
@@ -180,16 +198,19 @@ export function DashboardPanel({ title, headingRef, invalidate }: {
       {error ? <div className="empty">
         <p role="alert">{error}</p><button className="secondary" type="button" onClick={retry}>重试</button>
       </div> : pending ? <p className="empty" role="status">正在加载数据…</p> : selected ? <div className="dashboard-trend-data">
-        <div className="dashboard-charts">
-          <LineChart label="每日发言用户" unit="人" metric="speakers" series={series} selected={selected} select={setSelectedDate} />
-          <LineChart label="每日发送消息" unit="条" metric="messages" series={series} selected={selected} select={setSelectedDate} />
-        </div>
         <div className="dashboard-readout">
           <label>查看日期 <select value={selected.date} onChange={event => setSelectedDate(event.target.value)}>
             {series.map(day => <option key={day.date} value={day.date}>{shortDate(day.date)}</option>)}
           </select></label>
-          <output aria-live="polite">发言用户 {numbers.format(selected.speakers)} 人 · 发送消息 {numbers.format(selected.messages)} 条</output>
+          <output aria-live="polite">{availableTrends.map(({ metric, label, unit }) =>
+            `${label} ${numbers.format(selected[metric]!)} ${unit}`).join(' · ')}</output>
         </div>
+        <div className="dashboard-charts">
+          {availableTrends.map(trend => <LineChart key={trend.metric} {...trend} label={`每日${trend.label}`}
+            series={series} selected={selected} select={setSelectedDate} />)}
+        </div>
+        {availableTrends.some(({ metric }) => metric === 'newCampaigns') &&
+          <p className="dashboard-trend-note">新增跑团含独立跑团和服务器内跑团，旧版创建时间缺失的跑团不计入趋势。</p>}
       </div> : <p className="empty" role="status">暂无趋势数据。</p>}
     </section>
     {data && <section className="panel dashboard-summary" aria-labelledby="dashboard-summary-title">
