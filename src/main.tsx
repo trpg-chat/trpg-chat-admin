@@ -392,7 +392,7 @@ function Console({ account, pending, error, logout, invalidate, updateAccount }:
         </div>}
       </section>}
     </main>
-    {selected?.type === 'users' ? <UserManagementDialog target={selected.item} operator={account.id}
+    {selected?.type === 'users' ? <UserManagementDialog key={selected.item?.id ?? 'create'} target={selected.item} operator={account.id}
       close={() => setSelected(null)} invalidate={invalidate} saved={(message, id, profile) => {
         if (profile) updateAccount(profile)
         if (id !== undefined && !query && !userStatus) setPage(0)
