@@ -70,10 +70,16 @@ export function ServerManagementPanel({ invalidate, focusHeading }: { invalidate
           <button type="submit" className="secondary">搜索</button>
         </form>
         <div className="toolbar-actions">
-          <select aria-label="筛选服务器状态" value={status} onChange={event => { setStatus(event.target.value); setPage(0) }}>
+          <select aria-label="筛选服务器状态" value={status} onChange={event => {
+            setStatus(event.target.value)
+            setPage(0)
+          }}>
             {Object.entries(statuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
-          <select aria-label="服务器排序" value={sort} onChange={event => { setSort(event.target.value); setPage(0) }}>
+          <select aria-label="服务器排序" value={sort} onChange={event => {
+            setSort(event.target.value)
+            setPage(0)
+          }}>
             {Object.entries(sorts).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
           <button className="icon-button" aria-label="刷新列表" title="刷新列表" onClick={reload}><RefreshCw size={16} /></button>
@@ -93,7 +99,10 @@ export function ServerManagementPanel({ invalidate, focusHeading }: { invalidate
             <td data-label="创建时间"><AdminDate value={server.createdAt} /></td>
             <td><ServerStatus disabled={server.disabled} /></td>
             <td><button className="text-button" aria-label={`查看服务器 ${server.name} #${server.id} 的详情`}
-              onClick={() => { setSelected(server); setNotice('') }}>查看详情 <ChevronRight size={16} /></button></td>
+              onClick={() => {
+                setSelected(server)
+                setNotice('')
+              }}>查看详情 <ChevronRight size={16} /></button></td>
           </tr>)}
         </tbody>
       </table>}

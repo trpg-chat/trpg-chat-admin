@@ -316,7 +316,10 @@ function Console({ account, pending, error, logout, invalidate, updateAccount }:
           <div className={tab === 'users' ? 'toolbar user-toolbar' : 'toolbar'}>
             {tab === 'reports' ? <div className="status-filters" role="group" aria-label="举报状态">
               {(['OPEN', 'RESOLVED', 'DISMISSED', ''] as const).map(value => <button key={value} type="button"
-                aria-pressed={filter === value} onClick={() => { setFilter(value); setPage(0) }}>
+                aria-pressed={filter === value} onClick={() => {
+                  setFilter(value)
+                  setPage(0)
+                }}>
                 {value ? statusText[value] : '全部'}
               </button>)}
             </div> : searchLabel ? <form className="search" onSubmit={search}>
