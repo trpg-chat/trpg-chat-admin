@@ -47,7 +47,10 @@ export function FeedbackPanel({ invalidate }: { invalidate: () => void }) {
       <h2 id="feedback-list-title">反馈记录</h2>
       <div className="toolbar-actions">
         <button type="button" className="icon-button" aria-label="刷新反馈记录" title="刷新反馈记录"
-          onClick={() => { if (page) setPage(0); else reload() }}><RefreshCw size={16} aria-hidden="true" /></button>
+          onClick={() => {
+            if (page) setPage(0)
+            else reload()
+          }}><RefreshCw size={16} aria-hidden="true" /></button>
         <button className="primary" type="button" disabled={pending} onClick={download}>
           <Download size={17} aria-hidden="true" /> {pending ? '正在导出…' : '导出 CSV'}
         </button>
